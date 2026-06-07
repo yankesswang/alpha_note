@@ -13,6 +13,9 @@ data/transcription_settings.json
 data/server_cache.sqlite3
 data/*.sqlite3
 
+# Server runtime state (contains secrets + lock files)
+server/data/
+
 # Codegraph index
 .codegraph/
 
