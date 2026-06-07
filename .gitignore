@@ -1,0 +1,24 @@
+# Audio files
+data/episodes/*/audio.*
+data/episodes/*/audio_chunk_*
+
+# Generated transcripts (large)
+data/episodes/*/transcript.txt
+data/episodes/*/transcript.json
+
+# Settings with secrets
+data/transcription_settings.json
+
+# SQLite cache
+data/server_cache.sqlite3
+data/*.sqlite3
+
+# Codegraph index
+.codegraph/
+
+# Python cache
+__pycache__/
+*.pyc
+
+# macOS
+.DS_Store

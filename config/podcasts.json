@@ -1,0 +1,42 @@
+{
+  "vault_root": "/Users/yankesswang/Documents/arthurwang_DB",
+  "podcast_root": "/Users/yankesswang/Documents/arthurwang_DB/Podcast",
+  "podcasts": [
+    {
+      "id": "gooaye",
+      "name": "Gooaye 股癌",
+      "rss": "https://feeds.soundon.fm/podcasts/954689a5-3096-43a4-a80b-7810b219cef3.xml",
+      "apple_id": "1500839292",
+      "artwork": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts126/v4/04/b5/eb/04b5ebdf-7072-21fc-5876-e5feb5ba3dac/mza_7653733142335128691.jpeg/600x600bb.jpg",
+      "language": "zh",
+      "note_type": "investment",
+      "note_dir": "/Users/yankesswang/Documents/arthurwang_DB/Podcast/Gooaye 股癌/notes",
+      "transcript_dir": "/Users/yankesswang/Documents/arthurwang_DB/Podcast/Gooaye 股癌/transcripts",
+      "reading_list_category": "投資"
+    },
+    {
+      "id": "mannews",
+      "name": "曼報",
+      "rss": "https://feed.firstory.me/rss/user/ckb7oop2y0yit0873vc36njil",
+      "apple_id": "1517743652",
+      "artwork": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts126/v4/a4/96/ad/a496adcb-4d55-89fc-becc-9d19522debe5/mza_9156801236848526479.png/600x600bb.jpg",
+      "language": "zh",
+      "note_type": "investment",
+      "note_dir": "/Users/yankesswang/Documents/arthurwang_DB/Podcast/曼報/notes",
+      "transcript_dir": "/Users/yankesswang/Documents/arthurwang_DB/Podcast/曼報/transcripts",
+      "reading_list_category": "投資"
+    },
+    {
+      "id": "statementdog",
+      "name": "財報狗",
+      "rss": "https://feed.firstory.me/rss/user/clcftm46z000201z45w1c47fi",
+      "apple_id": "1513810531",
+      "artwork": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts113/v4/5a/ee/b7/5aeeb7fb-9fda-381a-ba05-e99dde18dfb3/mza_10784636842310997596.jpg/600x600bb.jpg",
+      "language": "zh",
+      "note_type": "investment",
+      "note_dir": "/Users/yankesswang/Documents/arthurwang_DB/Podcast/財報狗/notes",
+      "transcript_dir": "/Users/yankesswang/Documents/arthurwang_DB/Podcast/財報狗/transcripts",
+      "reading_list_category": "投資"
+    }
+  ]
+}

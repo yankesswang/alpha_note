@@ -1,0 +1,6 @@
+export EPISODE_MP3="/Users/yankesswang/Desktop/Projects/alpha_note/data/episodes/gooaye_eplatest/audio.mp3"
+export EPISODE_TITLE="EP668 | 🦞"
+export EPISODE_DATE="2026-06-06"
+export WORK_DIR="/Users/yankesswang/Desktop/Projects/alpha_note/data/episodes/gooaye_eplatest"
+export PODCAST_ID="gooaye"
+export LANG_CODE="zh"

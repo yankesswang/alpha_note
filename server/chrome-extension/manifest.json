@@ -1,0 +1,25 @@
+{
+  "manifest_version": 3,
+  "name": "Podcast Note Capture",
+  "description": "Send YouTube videos to the local Podcast Note server for transcripts and notes.",
+  "version": "0.1.0",
+  "action": {
+    "default_title": "Podcast Note",
+    "default_popup": "popup.html"
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "permissions": [
+    "activeTab",
+    "contextMenus",
+    "storage",
+    "tabs"
+  ],
+  "host_permissions": [
+    "http://127.0.0.1/*",
+    "http://localhost/*",
+    "https://www.youtube.com/*",
+    "https://youtu.be/*"
+  ]
+}
