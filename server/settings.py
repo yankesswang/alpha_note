@@ -7,8 +7,7 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 SERVER_DIR = Path(__file__).resolve().parent
 SERVER_DATA_DIR = SERVER_DIR / "data"
 
-SKILL_DIR = PROJECT_ROOT / ".agent" / "skills" / "podcast-note"
-PODCAST_ROOT = PROJECT_ROOT / "podcast-note"
+PODCAST_ROOT = PROJECT_ROOT
 PODCAST_SCRIPTS_DIR = PODCAST_ROOT / "scripts"
 PODCAST_DATA_DIR = PODCAST_ROOT / "data"
 
@@ -17,7 +16,7 @@ CONFIG_PATH = PODCAST_ROOT / "config" / "podcasts.json"
 STATIC_DIR = SERVER_DIR / "static"
 DEFAULT_PROMPT_PATH = PROJECT_ROOT / "instructions" / "note-investment.md"
 
-YT_SKILL_DIR = SKILL_DIR.parent / "transcript-note"
+YT_SKILL_DIR = PROJECT_ROOT / "transcript-note"
 YT_DATA_DIR = YT_SKILL_DIR / "data" / "transcripts"
 YT_QUEUE_FILE = YT_SKILL_DIR / "data" / "queue.txt"
 YT_PROC_FILE = YT_SKILL_DIR / "data" / "processed_ids.txt"

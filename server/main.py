@@ -49,6 +49,11 @@ app.include_router(youtube_router)
 app.include_router(settings_router)
 
 
+@app.get("/api/health")
+def health():
+    return {"status": "ok"}
+
+
 @app.on_event("startup")
 async def on_startup():
     init_cache_db()
@@ -59,6 +64,13 @@ async def on_startup():
 
 
 if STATIC_DIR.exists():
+    @app.get("/", include_in_schema=False)
+    def serve_index():
+        from fastapi.responses import FileResponse
+        return FileResponse(
+            str(STATIC_DIR / "index.html"),
+            headers={"Cache-Control": "no-store"},
+        )
     app.mount("/", StaticFiles(directory=str(STATIC_DIR), html=True), name="static")
 
 
@@ -66,4 +78,3 @@ if __name__ == "__main__":
     import uvicorn
 
     uvicorn.run("main:app", host=SERVER_HOST, port=SERVER_PORT, reload=True)
-

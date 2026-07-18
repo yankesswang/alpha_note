@@ -55,7 +55,13 @@
   --unread-bg: #ffffff;
 }
 *{box-sizing:border-box;margin:0;padding:0}
-body{background:var(--bg);color:var(--text);font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;min-height:100vh}
+/* Clip the off-canvas settings drawer (position:fixed, slid out via translateX)
+   so it can't create a horizontal scroll on narrow screens. Must be on <html>
+   because fixed elements are clipped by the viewport's containing block, not body.
+   `clip` (not hidden) avoids establishing a scroll container, so the sticky #nav
+   keeps working. */
+html{overflow-x:clip}
+body{background:var(--bg);color:var(--text);font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;min-height:100vh;overflow-x:clip}
 
 /* ── TOP NAV ── */
 #nav{height:64px;background:#ffffff;border-bottom:1px solid #dadad3;display:flex;align-items:center;padding:0 20px;gap:0;position:sticky;top:0;z-index:100}
@@ -167,9 +173,14 @@ body{background:var(--bg);color:var(--text);font-family:'Inter',-apple-system,Bl
 .dvbtn{padding:4px 10px;border-radius:16px;font-size:11px;background:transparent;border:1px solid var(--border);color:var(--text-dim);cursor:pointer;transition:all .15s}
 .dvbtn:hover{background:var(--surface2);color:var(--text)}
 .dvbtn.active{background:#e60023;border-color:#e60023;color:#fff}
+#detail-body-wrap{flex:1;display:flex;flex-direction:column;overflow:hidden;position:relative}
 #detail-body{flex:1;overflow-y:auto;padding:0}
 #detail-body::-webkit-scrollbar{width:5px}
 #detail-body::-webkit-scrollbar-thumb{background:#dadad3;border-radius:3px}
+#copy-note-btn{position:absolute;top:8px;right:10px;z-index:10;padding:3px 8px;font-size:11px;border-radius:6px;border:1px solid var(--border);background:var(--surface);color:var(--text-muted);cursor:pointer;opacity:0;transition:opacity .15s}
+#copy-note-btn.hidden{display:none!important}
+#detail-body-wrap:hover #copy-note-btn:not(.hidden){opacity:1}
+#copy-note-btn:hover{background:var(--surface2);color:var(--text)}
 #detail-loading{height:2px;background:var(--border);position:relative;overflow:hidden;display:none;flex-shrink:0}
 #detail-loading::after{content:'';position:absolute;top:0;left:-40%;width:40%;height:100%;background:var(--accent);animation:slide 1s ease-in-out infinite}
 @keyframes slide{to{left:100%}}
@@ -219,7 +230,10 @@ body{background:var(--bg);color:var(--text);font-family:'Inter',-apple-system,Bl
 /* Transcript panel */
 #tp-panel{display:none;flex-direction:column;border-left:1px solid var(--border);width:280px;min-width:160px;max-width:60vw;flex-shrink:0;overflow:hidden;position:relative}
 #tp-panel.open{display:flex}
-#tp-head{padding:9px 12px;border-bottom:1px solid var(--border);font-size:11px;font-weight:600;color:var(--text-dim);flex-shrink:0}
+#tp-head{padding:9px 12px;border-bottom:1px solid var(--border);font-size:11px;font-weight:600;color:var(--text-dim);flex-shrink:0;display:flex;align-items:center;justify-content:space-between}
+#copy-tp-btn{padding:2px 7px;font-size:10px;border-radius:6px;border:1px solid var(--border);background:transparent;color:var(--text-muted);cursor:pointer;font-weight:400;transition:all .15s}
+#copy-tp-btn.hidden{display:none!important}
+#copy-tp-btn:hover{background:var(--surface2);color:var(--text)}
 #tp-list{flex:1;overflow-y:auto}
 #tp-list::-webkit-scrollbar{width:3px}
 #tp-list::-webkit-scrollbar-thumb{background:#dadad3}
@@ -228,7 +242,7 @@ body{background:var(--bg);color:var(--text);font-family:'Inter',-apple-system,Bl
 .seg.active{background:rgba(230,0,35,0.08)}
 .seg-t{font-size:10px;color:#e60023;min-width:32px;flex-shrink:0;padding-top:2px}
 .seg-txt{font-size:11px;line-height:1.55}
-#detail-inner{flex:1;display:flex;overflow:hidden}
+#detail-inner{flex:1;display:flex;overflow:hidden;position:relative}
 
 /* Resize handles */
 #panel-resize{position:absolute;left:0;top:0;width:4px;height:100%;cursor:ew-resize;z-index:10;background:transparent;transition:background .15s}
@@ -252,6 +266,13 @@ body{background:var(--bg);color:var(--text);font-family:'Inter',-apple-system,Bl
 @media(max-width:600px){
   .cards-grid{grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px}
   #detail-panel{width:100vw}
+  /* Tighten the sticky top nav so its tabs + search fit a phone width */
+  #nav{padding:0 12px;gap:0}
+  #nav h1{margin-right:10px;font-size:14px}
+  .nav-tab{padding:6px 9px;font-size:12px}
+  #nav-search input{width:120px}
+  #nav-search input:focus{width:150px}
+  #settings-drawer{width:100vw}
 }
 
 /* ── Add-channel bar ── */
@@ -408,6 +429,9 @@ body{background:var(--bg);color:var(--text);font-family:'Inter',-apple-system,Bl
 .job-log-btn{font-size:9px;color:var(--text-muted);margin-left:6px;flex-shrink:0;padding:1px 4px;border-radius:3px;border:1px solid transparent;transition:all .1s}
 .job-log-btn:hover{border-color:var(--border);color:var(--text)}
 .job-row.expanded .job-log-btn{border-color:var(--border);color:var(--text)}
+.job-copy-btn{font-size:9px;color:var(--text-muted);margin-left:4px;flex-shrink:0;padding:1px 4px;border-radius:3px;border:1px solid transparent;cursor:pointer;transition:all .1s}
+.job-copy-btn:hover{border-color:var(--border);color:var(--text)}
+.job-copy-btn.copied{color:var(--green);border-color:var(--green)}
 .job-dismiss-btn{font-size:10px;color:var(--text-muted);margin-left:4px;flex-shrink:0;padding:1px 5px;border-radius:3px;cursor:pointer;transition:color .15s}
 .job-dismiss-btn:hover{color:#9e0a0a;}
 .job-pause-btn{font-size:9px;color:#1d4ed8;margin-left:4px;flex-shrink:0;padding:1px 6px;border-radius:3px;border:1px solid #bfdbfe;background:#eff6ff;cursor:pointer;transition:all .15s}
@@ -1023,8 +1047,6 @@ body.hl-mode #detail-body mark:hover{background:#fbbf2480;outline:2px solid #fbb
       <div style="flex:1"></div>
       <button class="dvbtn" id="hl-mode-btn" style="display:none" title="螢光筆模式">🖊</button>
       <button class="dvbtn" id="edit-note-btn" style="display:none" title="編輯筆記">✎ 編輯</button>
-      <button class="dvbtn" id="copy-note-btn" style="display:none" title="複製筆記 Markdown">⎘ 筆記</button>
-      <button class="dvbtn" id="copy-tp-btn" style="display:none" title="複製逐字稿純文字">⎘ 逐字稿</button>
     </div>
     <div id="detail-loading"></div>
     <div id="detail-inner">
@@ -1035,10 +1057,13 @@ body.hl-mode #detail-body mark:hover{background:#fbbf2480;outline:2px solid #fbb
           <button id="note-save-btn">儲存</button>
         </div>
       </div>
-      <div id="detail-body"></div>
+      <div id="detail-body-wrap">
+        <button id="copy-note-btn" class="hidden" title="複製筆記 Markdown">⎘</button>
+        <div id="detail-body"></div>
+      </div>
       <div id="tp-panel">
         <div id="tp-resize"></div>
-        <div id="tp-head">逐字稿</div>
+        <div id="tp-head">逐字稿<button id="copy-tp-btn" class="hidden" title="複製逐字稿純文字">⎘</button></div>
         <div id="tp-list"></div>
       </div>
     </div>
@@ -1322,7 +1347,9 @@ async function copyText(text){
   }
 }
 async function api(path,opts){
-  const r=await fetch(path,opts);
+  const gatewayPrefix=location.pathname.startsWith('/alpha/') ? '/alpha' : '';
+  const url=gatewayPrefix && path.startsWith('/api/') ? gatewayPrefix+path : path;
+  const r=await fetch(url,opts);
   if(!r.ok) throw new Error(await r.text());
   return r.json();
 }
@@ -2943,7 +2970,8 @@ async function openDetail(type, item, parent){
   updateCopyBtns();
 
   $('detail-title').textContent=item.title_zh||item.episode_label||item.id;
-  $('detail-meta').textContent=[parent?.name||item._pod, item.upload_date].filter(Boolean).join(' · ');
+  $('detail-meta').innerHTML=[parent?.name||item._pod, item.duration, item.upload_date].filter(Boolean).map(h).join(' · ')
+    +(item.url?` · <a href="${h(item.url)}" target="_blank" rel="noopener" style="color:var(--accent);text-decoration:none">來源↗</a>`:'');
   const coverEl=$('detail-cover');
   const artSrc=item._artwork||item.artwork||parent?.artwork||'';
   if(artSrc){ coverEl.src=artSrc; coverEl.style.display='block'; }
@@ -2980,7 +3008,9 @@ async function openDetailYT(v){
   updateCopyBtns();
 
   $('detail-title').textContent=v.title_zh||v.title||v.id;
-  $('detail-meta').textContent=[v.channel, v.upload_date].filter(Boolean).join(' · ');
+  const ytUrl=`https://www.youtube.com/watch?v=${v.id}`;
+  $('detail-meta').innerHTML=[v.channel, v.duration, v.upload_date].filter(Boolean).map(h).join(' · ')
+    +(v.url||ytUrl?` · <a href="${h(v.url||ytUrl)}" target="_blank" rel="noopener" style="color:var(--accent);text-decoration:none">來源↗</a>`:'');
   const coverEl=$('detail-cover');
   coverEl.style.display='block';
   coverEl.src=`https://img.youtube.com/vi/${v.id}/maxresdefault.jpg`;
@@ -3119,8 +3149,8 @@ async function copyDetailTranscript(){
 function updateCopyBtns(){
   const hasNote=currentItem?.has_note||currentItem?._note||currentItem?.has_analysis;
   const hasTp=currentItem?.has_transcript;
-  $('copy-note-btn').style.display=hasNote?'':'none';
-  $('copy-tp-btn').style.display=hasTp?'':'none';
+  $('copy-note-btn').classList.toggle('hidden',!hasNote);
+  $('copy-tp-btn').classList.toggle('hidden',!hasTp);
   $('hl-mode-btn').style.display=hasNote&&currentView==='note'?'':'none';
   $('edit-note-btn').style.display=hasNote&&currentView==='note'?'':'none';
   $('detail-delete-note').style.display=hasNote?'':'none';
@@ -3151,7 +3181,7 @@ $('detail-delete-note').addEventListener('click',async()=>{
 
 function setDetailView(v){
   currentView=v;
-  document.querySelectorAll('.dvbtn:not(#tp-btn):not(#copy-note-btn):not(#copy-tp-btn):not(#hl-mode-btn):not(#edit-note-btn)').forEach(b=>b.classList.toggle('active',b.dataset.v===v));
+  document.querySelectorAll('.dvbtn:not(#tp-btn):not(#hl-mode-btn):not(#edit-note-btn)').forEach(b=>b.classList.toggle('active',b.dataset.v===v));
   if(v!=='note'){ setHlMode(false); exitEditMode(); }
   const hasNote=currentItem?.has_note||currentItem?.has_analysis;
   $('hl-mode-btn').style.display=(v==='note'&&hasNote)?'':'none';
@@ -3166,7 +3196,8 @@ function renderDetailView(){
 // ── Note view: raw MD → marked ────────────────────────────────
 function _mdToHtml(markdown){
   const body=markdown.replace(/^---\n[\s\S]*?\n---\n/,'')
-    .replace(/!\[.*?\]\(https?:\/\/img\.youtube\.com\/[^\)]+\)\n?/,'');
+    .replace(/!\[.*?\]\(https?:\/\/img\.youtube\.com\/[^\)]+\)\n?/,'')
+    .replace(/## 影片資訊[\s\S]*?(?=\n## |\n---|\s*$)/,'');
   // stash ==highlights== as placeholders before marked touches them
   const marks=[];
   const withPlaceholders=body.replace(/==([^=\n]+?)==/g,(_,t)=>{
@@ -3956,6 +3987,7 @@ function renderJobsDash(){
           <div class="job-title">
             <span class="job-title-text" style="${canOpen?'cursor:pointer':''}">${statusIcon}${h(title)}</span>
             <span class="job-log-btn" title="查看 log">log</span>
+            ${logs.length?`<span class="job-copy-btn" title="複製 log">⎘</span>`:''}
             ${isActive?`<span class="job-pause-btn" title="暫停">暫停</span>`:''}
             ${isPaused?`<span class="job-resume-btn" title="繼續">繼續</span>`:''}
             ${isControllable?`<span class="job-cancel-btn" title="終止任務">終止</span>`:''}
@@ -4073,6 +4105,16 @@ function renderJobsDash(){
       if(_expandedJobs.has(job.job_id)) _expandedJobs.delete(job.job_id);
       else _expandedJobs.add(job.job_id);
       renderJobsDash();
+    });
+
+    // 複製 log
+    row.querySelector('.job-copy-btn')?.addEventListener('click',e=>{
+      e.stopPropagation();
+      const btn=e.currentTarget;
+      navigator.clipboard.writeText((job.log||[]).join('\n')).then(()=>{
+        btn.textContent='✓';btn.classList.add('copied');
+        setTimeout(()=>{btn.textContent='⎘';btn.classList.remove('copied');},1500);
+      });
     });
 
     // 點 ✕ → 從列表移除（記住，避免 poll 抓回來）

@@ -1,5 +1,6 @@
 """YouTube API routes."""
 
+import hashlib
 import json
 import os
 import re
@@ -10,6 +11,9 @@ import urllib.parse
 import urllib.request
 import uuid
 from pathlib import Path
+
+_IMG_CACHE_DIR = Path(__file__).parent / "data" / "img_cache"
+_IMG_CACHE_DIR.mkdir(parents=True, exist_ok=True)
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response
@@ -30,6 +34,7 @@ from cache_store import (
 from note_generation import get_note_provider
 from reading_routes import _load_inbox, _save_inbox
 from settings import (
+    SERVER_DIR,
     YT_AUTO_TRANSCRIPT,
     YT_AUTO_TRANSCRIPT_INTERVAL_SECONDS,
     YT_AUTO_TRANSCRIPT_LIMIT_PER_CHANNEL,
@@ -885,7 +890,7 @@ async def yt_start_analyze(video_id: str, request: Request):
                 stderr=subprocess.STDOUT,
                 text=True,
                 bufsize=1,
-                env={**os.environ.copy(), "JOB_ID": job_id},
+                env={**os.environ.copy(), "JOB_ID": job_id, "PYTHONPATH": str(SERVER_DIR)},
                 cwd=str(YT_SKILL_DIR),
             )
             job["_proc"] = proc
@@ -1254,14 +1259,25 @@ def proxy_image(url: str):
     )
     if not any(url.startswith(p) for p in allowed_prefixes):
         raise HTTPException(400, "不允許的圖片來源")
+
+    cache_key = hashlib.md5(url.encode()).hexdigest()
+    cache_file = _IMG_CACHE_DIR / cache_key
+    if cache_file.exists():
+        return Response(
+            content=cache_file.read_bytes(),
+            media_type="image/jpeg",
+            headers={"Cache-Control": "public, max-age=604800"},
+        )
+
     try:
         req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0", "Referer": "https://www.youtube.com/"})
         with urllib.request.urlopen(req, timeout=8) as r:
             data = r.read()
             content_type = r.headers.get("Content-Type", "image/jpeg")
+        cache_file.write_bytes(data)
     except Exception as e:
         raise HTTPException(502, f"無法取得圖片：{e}")
-    return Response(content=data, media_type=content_type, headers={"Cache-Control": "public, max-age=86400"})
+    return Response(content=data, media_type=content_type, headers={"Cache-Control": "public, max-age=604800"})
 
 
 @router.post("/api/youtube/channels/refresh-avatars")
