@@ -31,7 +31,8 @@ DEFAULT_TRANSCRIPTION = {
 }
 
 DEFAULT_GENERATION = {
-    "provider": "claude",     # "claude" | "codex"
+    "provider": "claude",     # "claude" | "codex" | "api"
+    "anthropic_api_key": "",
 }
 
 
@@ -53,6 +54,7 @@ class TranscriptionSettingsBody(BaseModel):
 
 class GenerationSettingsBody(BaseModel):
     provider: str = "claude"
+    anthropic_api_key: str = ""
 
 
 @router.get("/api/settings/prompt", response_class=PlainTextResponse)
@@ -133,16 +135,30 @@ async def get_generation_settings():
     if GENERATION_SETTINGS_PATH.exists():
         try:
             data = json.loads(GENERATION_SETTINGS_PATH.read_text(encoding="utf-8"))
-            return {"provider": normalize_note_provider(data.get("provider"))}
+            return {
+                "provider": normalize_note_provider(data.get("provider")),
+                "anthropic_api_key_set": bool(data.get("anthropic_api_key")),
+            }
         except Exception:
             pass
-    return DEFAULT_GENERATION
+    return {**DEFAULT_GENERATION, "anthropic_api_key": None, "anthropic_api_key_set": False}
 
 
 @router.post("/api/settings/generation")
 async def save_generation_settings(body: GenerationSettingsBody):
     GENERATION_SETTINGS_PATH.parent.mkdir(parents=True, exist_ok=True)
-    data = {"provider": normalize_note_provider(body.provider)}
+    existing = {}
+    if GENERATION_SETTINGS_PATH.exists():
+        try:
+            existing = json.loads(GENERATION_SETTINGS_PATH.read_text(encoding="utf-8"))
+        except Exception:
+            existing = {}
+    # 空字串代表使用者沒重貼 key，保留舊值
+    api_key = body.anthropic_api_key.strip() or existing.get("anthropic_api_key", "")
+    data = {
+        "provider": normalize_note_provider(body.provider),
+        "anthropic_api_key": api_key,
+    }
     GENERATION_SETTINGS_PATH.write_text(
         json.dumps(data, ensure_ascii=False, indent=2),
         encoding="utf-8",

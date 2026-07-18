@@ -1131,8 +1131,17 @@ body.hl-mode #detail-body mark:hover{background:#fbbf2480;outline:2px solid #fbb
           <div class="seg-ctrl" id="seg-generationProvider">
             <button class="seg-btn active" data-value="claude">Claude</button>
             <button class="seg-btn" data-value="codex">Codex</button>
+            <button class="seg-btn" data-value="api">API</button>
           </div>
           <div class="s-hint" id="d-generationDesc" style="margin-top:6px;">沿用 claude -p，適合保守穩定的產線</div>
+          <div class="s-field" id="d-anthropicKeyField" style="display:none;margin-top:10px;">
+            <label for="d-anthropicKey">Anthropic API Key</label>
+            <div class="server-row" style="display:flex;gap:8px;">
+              <input type="password" id="d-anthropicKey" placeholder="sk-ant-..." spellcheck="false" style="flex:1;">
+              <button type="button" class="seg-btn" id="d-anthropicKeySave">儲存</button>
+            </div>
+            <div class="s-hint" id="d-anthropicKeyHint">Key 只存在本機 server/data/，直連 Anthropic API</div>
+          </div>
           <div class="s-status" id="d-generationStatusMsg"></div>
         </div>
 
@@ -4445,23 +4454,30 @@ init();
   });
 
   // ── Generation provider segmented ──
-  const _genDescs={claude:'沿用 claude -p，適合保守穩定的產線',codex:'用 Codex CLI 產生 analysis.json，再由本機流程寫入筆記'};
+  const _genDescs={claude:'沿用 claude -p，適合保守穩定的產線',codex:'用 Codex CLI 產生 analysis.json，再由本機流程寫入筆記',api:'直連 Anthropic API（自己的 API key），不需安裝 Claude Code'};
+  const _genOrder=['claude','codex','api'];
   function updateProviderPill(p){const el=document.getElementById('provider-pill');if(el)el.textContent=p||'claude';}
+  function syncAnthropicKeyField(provider){
+    const f=document.getElementById('d-anthropicKeyField');
+    if(f)f.style.display=provider==='api'?'':'none';
+  }
   document.getElementById('provider-pill').addEventListener('click',async()=>{
     const cur=segValue('seg-generationProvider')||'claude';
-    const next=cur==='claude'?'codex':'claude';
+    const next=_genOrder[(_genOrder.indexOf(cur)+1)%_genOrder.length];
     setSegValue('seg-generationProvider',next);
     document.getElementById('d-generationDesc').textContent=_genDescs[next]||'';
     updateProviderPill(next);
+    syncAnthropicKeyField(next);
     try{
       const r=await fetch(`${SERVER}/api/settings/generation`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({provider:next})});
       if(!r.ok)throw new Error(`HTTP ${r.status}`);
       showAutoSaveToast();
-    }catch(e){updateProviderPill(cur);setSegValue('seg-generationProvider',cur);}
+    }catch(e){updateProviderPill(cur);setSegValue('seg-generationProvider',cur);syncAnthropicKeyField(cur);}
   });
   initSegCtrl('seg-generationProvider', async(provider)=>{
     document.getElementById('d-generationDesc').textContent=_genDescs[provider]||'';
     updateProviderPill(provider);
+    syncAnthropicKeyField(provider);
     try{
       const r=await fetch(`${SERVER}/api/settings/generation`,{
         method:'POST',headers:{'Content-Type':'application/json'},
@@ -4469,6 +4485,21 @@ init();
       });
       if(!r.ok)throw new Error(`HTTP ${r.status}`);
       showAutoSaveToast();
+    }catch(e){showStatus('d-generationStatusMsg','❌ '+e.message,false);}
+  });
+  document.getElementById('d-anthropicKeySave').addEventListener('click',async()=>{
+    const key=document.getElementById('d-anthropicKey').value.trim();
+    if(!key){showStatus('d-generationStatusMsg','請先貼上 API key',false);return;}
+    const provider=segValue('seg-generationProvider')||'api';
+    try{
+      const r=await fetch(`${SERVER}/api/settings/generation`,{
+        method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({provider,anthropic_api_key:key}),
+      });
+      if(!r.ok)throw new Error(`HTTP ${r.status}`);
+      document.getElementById('d-anthropicKey').value='';
+      document.getElementById('d-anthropicKey').placeholder='已設定（重貼可更新）';
+      showStatus('d-generationStatusMsg','✅ API key 已儲存',true);
     }catch(e){showStatus('d-generationStatusMsg','❌ '+e.message,false);}
   });
 
@@ -4682,6 +4713,8 @@ init();
         setSegValue('seg-generationProvider', prov);
         document.getElementById('d-generationDesc').textContent=_genDescs[prov]||'';
         updateProviderPill(prov);
+        syncAnthropicKeyField(prov);
+        if(cfg.anthropic_api_key_set)document.getElementById('d-anthropicKey').placeholder='已設定（重貼可更新）';
       }
     }catch(_){}
     try{

@@ -18,6 +18,7 @@ import sys
 from pathlib import Path
 
 SKILL_DIR      = Path(__file__).parent.parent
+sys.path.insert(0, str(SKILL_DIR / "server"))
 SKILL_MD       = SKILL_DIR / "SKILL.md"
 CONFIG_PATH    = SKILL_DIR / "config" / "podcasts.json"
 PROJECT_ROOT   = SKILL_DIR.parent.parent
@@ -189,6 +190,118 @@ def build_prompt(work_dir: Path, podcast_id: str, clean_transcript: str) -> str:
 """
 
 
+def build_api_prompt(podcast_id: str, clean_transcript: str) -> tuple[str, str]:
+    """Anthropic API 模式：模型只回傳 analysis JSON，寫檔與後處理由本腳本執行。"""
+    pod      = get_podcast_config(podcast_id)
+    pod_name = pod.get("name", podcast_id)
+
+    lang = get_analysis_language()
+    if lang == "auto":
+        lang = pod.get("language", "zh")
+    lang_label = LANG_LABELS.get(lang, lang)
+
+    system_prompt = f"""你是投資 Podcast 逐字稿分析引擎。任務：從逐字稿產生分析 JSON。
+你的回覆必須是單一 JSON object，不要有任何其他文字或 markdown code fence。
+
+輸出 JSON schema：
+{{
+  "title_zh": "本集中文標題（保留英文專有名詞）",
+  "note_type": "investment",
+  "topic": "本集核心主題",
+  "tags": ["主題標籤1", "主題標籤2"],
+  "stocks": ["提及的股票代號，如 2330、NVDA"],
+  "tldr": {{
+    "核心主張": "本集在講什麼（一句話）",
+    "關鍵機制_問題": "核心問題與為什麼重要",
+    "重要數字": "最關鍵的具體數字",
+    "風險_限制": "主要風險或結論成立的前提",
+    "操作建議": "講者的操作觀點"
+  }},
+  "sections": [
+    {{
+      "title": "章節標題（{lang_label}，5-24字）",
+      "anchor_text": "該段開頭最具代表性的一句話（字面接近逐字稿原文）",
+      "start_time": "",
+      "content_points": [
+        "- **概念名稱**：一句話定義",
+        "    - **子觀點**：說明內容（保留推理過程）"
+      ]
+    }}
+  ],
+  "key_insights": ["洞見1（不超過60字）", "洞見2"],
+  "data_table": [{{"指標": "...", "數值": "...", "備註": "..."}}],
+  "investment_framework": {{"短期": "...", "中長期": "..."}}
+}}
+
+品質要求：
+- 筆記輸出語言：{lang_label}。
+- 逐字稿時間戳已移除；每個 section 必填 anchor_text（程式會用它比對原稿補回時間戳），start_time 留空字串。
+- 推斷 5-10 個邏輯段落；每節 5-10 bullet，保留推理鏈，不只摘要結論。
+- 保留具體數字、比例、股票代號、公司與產品名；不要自行換算或補數字。"""
+
+    user_prompt = f"""設定：
+- PODCAST_ID: {podcast_id}
+- PODCAST_NAME: {pod_name}
+
+完整逐字稿（時間戳已移除）：
+{clean_transcript}"""
+
+    return system_prompt, user_prompt
+
+
+def run_api_analysis(work_dir: Path, podcast_id: str, clean_transcript: str, segments):
+    """API 引擎：打 Anthropic API → 寫 analysis.json → 補時間戳 → 跑後處理腳本。"""
+    from llm_backend import pick_api_model, run_anthropic_json
+
+    model = pick_api_model(transcript_bytes=len(clean_transcript.encode("utf-8")))
+    print(f"→ 呼叫 Anthropic API 分析逐字稿（{podcast_id}，model={model}）...", flush=True)
+
+    system_prompt, user_prompt = build_api_prompt(podcast_id, clean_transcript)
+    data = run_anthropic_json(
+        system_prompt,
+        user_prompt,
+        model=model,
+        usage_job_id=os.environ.get("JOB_ID", f"manual:pod:{work_dir.name}"),
+        usage_job_type="podcast_note",
+        usage_source_title=data_title(data_dir=work_dir, fallback=podcast_id),
+    )
+
+    analysis_path = work_dir / "analysis.json"
+    analysis_path.write_text(
+        json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+    backfill_timestamps(analysis_path, segments)
+
+    print("PROGRESS:80:執行後處理腳本", flush=True)
+    env = {**os.environ, "PODCAST_ID": podcast_id}
+    for script in ("generate_note.py", "update_reading_list.py"):
+        proc = subprocess.run(
+            ["python3.10", str(SKILL_DIR / "scripts" / script), str(work_dir)],
+            env=env,
+        )
+        if proc.returncode != 0:
+            print(f"\n✗ {script} 失敗（exit {proc.returncode}）", file=sys.stderr)
+            sys.exit(proc.returncode)
+
+
+def data_title(data_dir: Path, fallback: str) -> str:
+    info_path = data_dir / "info.json"
+    if info_path.exists():
+        try:
+            return json.loads(info_path.read_text(encoding="utf-8")).get("title") or fallback
+        except Exception:
+            pass
+    return fallback
+
+
+def get_note_provider_safe() -> str:
+    try:
+        from note_generation import get_note_provider
+        return get_note_provider()
+    except Exception:
+        return "claude"
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("work_dir")
@@ -210,6 +323,14 @@ def main():
     orig_chars  = transcript_path.stat().st_size
     clean_chars = len(clean.encode("utf-8"))
     print(f"→ 逐字稿：{orig_chars:,} bytes → 去時間戳後 {clean_chars:,} bytes（{clean_chars/orig_chars:.0%}），完整不截斷", flush=True)
+
+    provider = get_note_provider_safe()
+    if provider == "api":
+        run_api_analysis(work_dir, args.podcast, clean, segments)
+        note_path_file = work_dir / "note_path.txt"
+        if note_path_file.exists():
+            print(f"\n✓ 完成，筆記：{note_path_file.read_text().strip()}")
+        return
 
     prompt = build_prompt(work_dir, args.podcast, clean)
 

@@ -141,3 +141,24 @@ macOS 通常無 NVIDIA GPU → 固定用 `base` 或 `small`（速度慢但可運
 
 **GPU OOM / 轉錄失敗**
 → 自動降模型；或手動 `--model small` 傳給 transcribe.py。
+
+---
+
+## 筆記生成 Provider（claude / codex / api）
+
+設定頁「生成模型」三選一，存於 `server/data/generation_settings.json`：
+
+| provider | 引擎 | 需求 |
+|----------|------|------|
+| `claude` | `claude -p`（agentic：Claude 自己寫 analysis.json + 跑後處理） | 已登入的 Claude Code（訂閱） |
+| `codex`  | Codex CLI 產 analysis.json，本機流程後處理 | codex CLI |
+| `api`    | `server/llm_backend.py` 直連 Anthropic Messages API（streaming），模型只回 JSON，本機寫檔 + 跑 generate_note / finalize | `pip install anthropic` + API key（設定頁貼上，或 `ANTHROPIC_API_KEY`） |
+
+**api 引擎模型分級**（`llm_backend.pick_api_model`）：>45 分鐘或逐字稿 >80KB 用 `claude-sonnet-4-6`，其餘 `claude-haiku-4-5-20251001`。
+
+**Key 儲存**：`generation_settings.json` 的 `anthropic_api_key`（在 gitignored 的 `server/data/`）；GET API 只回 `anthropic_api_key_set` 布林，不回明文；POST 空字串代表保留舊 key。
+
+**呼叫端**：
+- YouTube：`transcript-note/scripts/analyze.py` → `build_api_prompt()` → 寫 analysis.json → `finalize.sh`
+- Podcast：`scripts/analyze.py` → `run_api_analysis()` → 寫 analysis.json → 補時間戳 → `generate_note.py` + `update_reading_list.py`
+- 進度協定與 CLI 引擎相同（`PROGRESS:<n>:<phase>`），usage 記入 cost ledger（provider=`api`）

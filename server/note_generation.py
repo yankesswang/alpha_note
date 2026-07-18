@@ -14,7 +14,7 @@ from pathlib import Path
 
 from settings import GENERATION_SETTINGS_PATH, SERVER_DATA_DIR
 
-VALID_NOTE_PROVIDERS = {"claude", "codex"}
+VALID_NOTE_PROVIDERS = {"claude", "codex", "api"}
 DEFAULT_NOTE_PROVIDER = "claude"
 DEFAULT_CODEX_MAX_CONCURRENT = 1
 
