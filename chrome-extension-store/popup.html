@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Podcast Note</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <main>
+    <header>
+      <div class="mark">PN</div>
+      <div>
+        <h1>Podcast Note</h1>
+        <p id="page-state">Checking current tab...</p>
+      </div>
+    </header>
+
+    <section class="video">
+      <div class="label">Current video</div>
+      <div id="video-title" class="title">No YouTube video detected</div>
+      <div id="video-url" class="url"></div>
+    </section>
+
+    <section class="controls">
+      <button id="queue-btn" type="button" disabled>Queue transcript</button>
+      <button id="analyze-btn" type="button" disabled>Generate note</button>
+      <button id="open-btn" type="button" class="secondary">Open dashboard</button>
+    </section>
+
+    <section class="settings">
+      <label for="server-url">Server URL</label>
+      <div class="server-row">
+        <input id="server-url" type="url" spellcheck="false">
+        <button id="save-btn" type="button" class="secondary">Save</button>
+      </div>
+    </section>
+
+    <div id="status" role="status"></div>
+  </main>
+  <script src="popup.js"></script>
+</body>
+</html>
