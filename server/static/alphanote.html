@@ -1136,6 +1136,11 @@ function jobCard(j){
       <div class="acts">${esc(j.waiting_hint)}
         <button class="btn sm" onclick="confirmWhisper('${esc(j.video_id)}')">用語音轉錄</button>
         <button class="btn sm ghost" onclick="cancelWhisper('${esc(j.video_id)}')">先跳過</button></div>`;
+  } else if(j.status==='cancelled'){
+    foot = `<div class="info"><span class="badge warn">${ICON.alert} 已跳過</span><span>沒有 CC 字幕，依設定沒跑語音轉錄</span></div>
+      <div class="acts">
+        <button class="btn sm" onclick="retryJob('${esc(j.video_id)}')">用語音轉錄重跑</button>
+        <button class="btn sm ghost" onclick="dismissJob('${esc(j.job_id)}')">關閉</button></div>`;
   } else if(j.status==='done'){
     foot = `<div class="info"><span class="badge ok">${ICON.check} 完成</span></div>
       <div class="acts">
@@ -1150,8 +1155,9 @@ function jobCard(j){
   }
   return `<div class="job" data-job="${esc(j.job_id)}">
     <div class="top">${j.status==='done'?'<span class="badge ok">✓</span>'
-      :j.status==='error'?'<span class="badge err">!</span>':'<span class="spinner"></span>'}
-      <span class="t">${esc(j.title||'處理中的影片')}</span></div>
+      :j.status==='error'?'<span class="badge err">!</span>'
+      :j.status==='cancelled'?'<span class="badge warn">–</span>':'<span class="spinner"></span>'}
+      <span class="t">${esc((j.title&&j.title!=='Unknown')?j.title:(j.video_id||'處理中的影片'))}</span></div>
     <div class="steps">${steps}</div>${foot}</div>`;
 }
 async function pollActivity(){
@@ -1371,7 +1377,9 @@ async function genNote(kind, id, btn){
 /* ══ 狀態 ══════════════════════════════════════════════ */
 $('btn-refresh-status').onclick = ()=>{ loadStatus(); toast('已重新整理',1200); };
 async function loadStatus(){
-  $('status-body').innerHTML = `<div style="text-align:center;padding:var(--sp-7)"><span class="spinner"></span></div>`;
+  // 第一次才放 spinner；重新整理時保留舊內容直接換，不然頁面高度塌掉、捲動位置會跳回最上面
+  if(!$('status-body').children.length)
+    $('status-body').innerHTML = `<div style="text-align:center;padding:var(--sp-7)"><span class="spinner"></span></div>`;
   try{
     const [jobs, cost, sched, review] = await Promise.all([
       api('/api/jobs').catch(()=>[]),
@@ -1425,8 +1433,10 @@ async function loadStatus(){
         }</div>`:''}
 
       <div class="sect"><h2>任務紀錄</h2>
-        <span class="hint" style="display:flex;gap:var(--sp-2);align-items:center">最近 ${jobs.length} 筆${
-          retryable.length?`<button class="btn sm" id="btn-retry-sel" disabled onclick="retrySelected(this)">重試勾選的</button>`:''}</span></div>
+        <span class="hint" style="display:flex;gap:var(--sp-3);align-items:center;flex-wrap:wrap">最近 ${jobs.length} 筆${
+          retryable.length?`<label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer" title="沒有 CC 字幕的影片會跑 Whisper 語音轉錄，一支可能要好幾小時">
+              <input type="checkbox" id="retry-whisper" style="accent-color:var(--accent);margin:0">沒字幕跑 Whisper</label>
+            <button class="btn sm" id="btn-retry-sel" disabled onclick="retrySelected(this)">重試勾選的</button>`:''}</span></div>
       ${jobs.length?`<div class="tbl-wrap"><table class="tbl">
         <thead><tr><th style="width:28px">${retryable.length
             ?`<input type="checkbox" id="jsel-all" title="全選失敗的任務" aria-label="全選失敗的任務" onchange="statusSelAll(this.checked)">`:''}</th>
@@ -1457,15 +1467,17 @@ function statusBadge(j){
    同一支影片失敗好幾次（例如夜間排程連撞三次）只會重送一次。 */
 let STATUS_JOBS=[];
 function jobTitle(j){
-  return j.title || (j.podcast_name ? `${j.podcast_name} EP${j.episode||''}` : '') || j.video_id || '—';
+  const t = (j.title && j.title!=='Unknown') ? j.title : '';   // yt-dlp 抓不到標題會寫成 Unknown
+  return t || (j.podcast_name ? `${j.podcast_name} EP${j.episode||''}` : '') || j.video_id || '—';
 }
+const retryWhisper = () => !!$('retry-whisper')?.checked;
 function retryTarget(j){
   if(j.video_id){
     const url='https://www.youtube.com/watch?v='+j.video_id;
     return j.type==='alpha_quick'
       ? {key:'q:'+j.video_id,  path:'/api/library/add', body:{url, mode:'quick'}}
-      // 批次重試不自動跑 Whisper：沒字幕的一支就是好幾小時，要跑請從「來源」單獨點
-      : {key:'yt:'+j.video_id, path:'/api/library/add', body:{url, mode:'full', allow_whisper:false}};
+      // 沒字幕的影片要不要跑 Whisper 由表頭的開關決定（預設不跑：一支就是好幾小時）
+      : {key:'yt:'+j.video_id, path:'/api/library/add', body:{url, mode:'full', allow_whisper:retryWhisper()}};
   }
   if(j.podcast_id && j.episode){
     const ep=`${j.podcast_id}_${j.episode}`;
