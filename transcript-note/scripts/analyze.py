@@ -9,6 +9,7 @@ import json
 import os
 import subprocess
 import sys
+from datetime import datetime
 from pathlib import Path
 
 SKILL_DIR = Path(__file__).parent.parent
@@ -23,6 +24,32 @@ try:
     import claude_guard as _guard
 except Exception:  # noqa: BLE001 — 守門員缺席不該讓筆記生成整個掛掉
     _guard = None
+
+# 撞到額度上限時的出口：回填共用 state、印一行 server 看得懂的 marker、exit 75（EX_TEMPFAIL）。
+# server 端（youtube_routes._run_yt_note_pipeline）看到 marker 就知道這不是普通失敗：
+# 會把整輪夜間排程延到 reset 之後補跑，而不是把剩下的影片一支支打空砲。
+EXIT_QUOTA = 75
+_ALLOWED_STATUS = {"allowed", "allowed_warning"}
+
+
+def _quota_exit(resets_at, limit_type=None):
+    if _guard:
+        try:
+            _guard.record({"status": "rejected", "resetsAt": resets_at,
+                           "rateLimitType": limit_type or "five_hour"})
+        except Exception:  # noqa: BLE001
+            pass
+    when = datetime.fromtimestamp(resets_at).strftime("%m-%d %H:%M") if resets_at else "未知"
+    print(f"✗ claude 額度用罄，reset {when}", flush=True)
+    print(f"QUOTA_EXCEEDED:{resets_at or 0}", flush=True)
+    sys.exit(EXIT_QUOTA)
+
+
+def _quota_from_text(text: str):
+    """非結構化輸出裡的 'You've hit your session limit · resets 5:40am' → epoch；沒撞牆回 None。"""
+    if not _guard or not text or not _guard._LIMIT_TEXT.search(text):
+        return None
+    return _guard._parse_reset_text(text) or _guard._reset_from_usage_api() or 0
 
 sys.path.insert(0, str(PROJECT_ROOT / "server"))
 sys.path.insert(0, str(SKILL_DIR.parent / "server"))  # alpha_note/server（standalone 執行時）
@@ -341,6 +368,10 @@ def main():
         print(f"→ 呼叫 claude -p 分析逐字稿（{video_id}，model={model}）...", flush=True)
         print("PROGRESS:5:啟動中", flush=True)
 
+        # 別的元件剛撞牆（共用 state 還鎖著）就不要再開 claude：直接回報額度用罄
+        if _guard and (until := _guard.blocked_until()):
+            _quota_exit(until, _guard.state().get("limit_type"))
+
         with claude_cli_lock(
             f"transcript:{video_id}",
             on_wait=lambda: print("PROGRESS:5:等待 Claude CLI 空檔", flush=True),
@@ -365,6 +396,9 @@ def main():
 
             seen_assistant = False
             bash_count = 0
+            quota_hit = None          # rate_limit_event 說被拒時的 resetsAt（0 = 被拒但沒給時間）
+            quota_type = None
+            plain_text: list[str] = []   # 非 JSON 的純文字行（撞牆提示會走這裡）
             for line in proc.stdout:
                 line = line.rstrip()
                 if not line:
@@ -373,11 +407,17 @@ def main():
                     ev = json.loads(line)
                 except Exception:
                     print(line, flush=True)
+                    plain_text.append(line)
                     continue
 
                 t = ev.get("type", "")
-                if t == "rate_limit_event" and _guard:
-                    _guard.record(ev.get("rate_limit_info") or {})
+                if t == "rate_limit_event":
+                    info = ev.get("rate_limit_info") or {}
+                    if _guard:
+                        _guard.record(info)
+                    if info.get("status") and info.get("status") not in _ALLOWED_STATUS:
+                        quota_hit = info.get("resetsAt") or quota_hit or 0
+                        quota_type = info.get("rateLimitType")
                 if t == "system" and ev.get("subtype") == "init":
                     print("PROGRESS:5:啟動中", flush=True)
                 elif t == "assistant":
@@ -403,8 +443,15 @@ def main():
                     else:
                         err = ev.get("result", "") or ev.get("subtype", "")
                         print(f"✗ claude 失敗：{err}", flush=True)
+                        plain_text.append(str(err))
 
             proc.wait()
+
+        # 額度用罄要跟一般失敗分開回報：三道偵測 —— 事前的 rate_limit_event、
+        # result 裡的錯誤文字、以及 claude 直接印在 stdout 的純文字提示。
+        text_reset = _quota_from_text("\n".join(plain_text))
+        if quota_hit is not None or text_reset is not None:
+            _quota_exit(quota_hit or text_reset or None, quota_type)
 
         if proc.returncode != 0:
             print(f"\n✗ 分析失敗（exit {proc.returncode}）", file=sys.stderr)

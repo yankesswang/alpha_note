@@ -234,6 +234,8 @@ a{color:var(--accent);text-decoration:none}
 .sch-hero .nx::before{content:'';width:7px;height:7px;border-radius:50%;background:var(--line-strong);flex-shrink:0}
 .sch-hero.on .nx::before{background:var(--ok)}
 .sch-hero.running .nx::before{background:var(--info);animation:pulse 1.2s ease-in-out infinite}
+.sch-hero.retry .nx::before{background:var(--warn)}
+.sch-hero.retry .nx{color:var(--warn)}
 .sch-row{display:flex;align-items:center;justify-content:space-between;gap:var(--sp-3);padding:var(--sp-3) 0;
   border-bottom:1px solid var(--line);font-size:var(--fs-sm)}
 .sch-row:last-child{border-bottom:none}
@@ -1392,7 +1394,7 @@ async function loadStatus(){
       </div>
 
       ${sched?`<div class="sect"><h2>自動排程</h2>
-        <span class="hint">${sched.enabled?`每天 ${String(sched.hour).padStart(2,'0')}:${String(sched.minute).padStart(2,'0')}`:'目前關閉'}</span></div>
+        <span class="hint">${sched.retry_at?`額度用罄，${schFmtTs(sched.retry_at)} 補跑`:sched.enabled?`每天 ${String(sched.hour).padStart(2,'0')}:${String(sched.minute).padStart(2,'0')}`:'目前關閉'}</span></div>
         <div class="card" style="padding:var(--sp-4);font-size:var(--fs-sm);color:var(--text-dim);line-height:1.8">
           ${sched.enabled
             ? `每個頻道檢查最新 ${sched.per_channel_limit} 支，單次最多產生 ${sched.max_notes_per_run} 篇；
@@ -1400,6 +1402,7 @@ async function loadStatus(){
                ${sched.last_run_at?`<br>上次執行：${new Date(sched.last_run_at*1000).toLocaleString('zh-TW')}
                ，產生 ${(sched.last_run?.generated||[]).length} 篇。`:''}`
             : '排程關閉中，新影片不會自動產生筆記。'}
+          ${sched.retry_at?`<br><b style="color:var(--warn)">⏳ claude 額度用罄，${(sched.last_run?.deferred||[]).length?`${sched.last_run.deferred.length} 支延後，`:''}${schFmtTs(sched.retry_at)} 自動補跑</b>`:''}
           <div style="margin-top:var(--sp-3)">
             <button class="btn sm ghost" onclick="runScheduleNow(this)">立即跑一次</button>
             <button class="btn sm ghost" style="margin-left:var(--sp-2)" onclick="openScheduleSheet()">調整排程設定</button>
@@ -1552,7 +1555,9 @@ function schRender(cfg){
   $('sch-per').value=cfg.per_channel_limit; $('sch-max').value=cfg.max_notes_per_run; $('sch-catch').value=cfg.catch_up_hours;
   schSetSeg(cfg.whisper_policy||'skip'); schSyncSteppers();
   const hero=$('sch-hero'); hero.classList.toggle('on', !!cfg.enabled); hero.classList.toggle('running', !!cfg.running);
+  hero.classList.toggle('retry', !cfg.running && !!cfg.retry_at);
   $('sch-next').textContent = cfg.running ? '正在執行中'
+    : cfg.retry_at ? `額度用罄，${schFmtTs(cfg.retry_at)} 自動補跑（第 ${cfg.retry_count||0}/${cfg.max_retries||3} 次）`
     : !cfg.enabled ? '已停用'
     : cfg.next_run_at*1000<=Date.now() ? '補跑視窗內，等待執行'
     : '下次 '+schRel(cfg.next_run_at);
@@ -1576,11 +1581,14 @@ function schItem(kind, ch, title, reason){
 function schRenderLast(run){
   const el=$('sch-last'), meta=$('sch-lastmeta'); if(!el) return;
   if(!run || !Object.keys(run).length){ el.innerHTML='<span class="sch-empty">尚未執行過</span>'; meta.textContent=''; return; }
-  const g=run.generated||[], sk=run.skipped||[], f=run.failed||[];
-  meta.textContent=`${schFmtTs(run.started_at)} · ${run.trigger==='manual'?'手動':'排程'} · ${g.length} 篇`;
+  const g=run.generated||[], sk=run.skipped||[], f=run.failed||[], df=run.deferred||[];
+  const trig={manual:'手動',retry:'補跑'}[run.trigger]||'排程';
+  meta.textContent=`${schFmtTs(run.started_at)} · ${trig} · ${g.length} 篇`;
   const rows=[...g.map(i=>schItem('ok',i.channel,i.title,'')),
               ...sk.map(i=>schItem('skip',i.channel,i.title,i.reason)),
-              ...f.map(i=>schItem('err',i.channel,i.title,i.reason))];
+              ...f.map(i=>schItem('err',i.channel,i.title,i.reason)),
+              ...df.map(i=>schItem('skip',i.channel,i.title,i.reason))];
+  if(run.retry_at) rows.push(schItem('skip','',`claude 額度用罄，${schFmtTs(run.retry_at)} 自動補跑`,''));
   if(run.error) rows.push(schItem('err','',run.error,''));
   el.innerHTML = rows.length ? rows.join('') : '<span class="sch-empty">這次沒有需要生成的影片</span>';
 }

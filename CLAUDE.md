@@ -104,6 +104,8 @@ VAULT_ROOT=/path/to/arthurwang_DB python3.10 main.py
   是為了讓「全不選」（白名單為空、什麼都不跑）不會跟「全選」撞在一起 |
 | `notify` | `true` | 跑完發 Telegram 摘要（`notify.send_text`）|
 | `last_run_at` / `last_run` | — | 上次執行時間與摘要，前端「上次執行」區塊讀這個 |
+| `last_schedule_day` | — | 最近一次排程／手動執行的日期；`ran_today` 看這個而不是 `last_run_at`，補跑不算 |
+| `retry_at` / `retry_count` | `0` / `0` | claude 額度用罄後的補跑時間（epoch）與同一輪的補跑次數，上限 `MAX_RETRIES=3` |
 
 **流程**（`youtube_routes.run_nightly_notes`）：
 1. `_yt_nightly_refresh()` 先**強制**重抓所有啟用頻道 —— 不先抓就看不到當天剛上的影片
@@ -111,6 +113,18 @@ VAULT_ROOT=/path/to/arthurwang_DB python3.10 main.py
    全頻道合併後依發布日期排序取 `max_notes_per_run` 支
 3. 逐支序列跑 `_run_yt_note_pipeline(job, video_id, whisper=...)`（跟前端手動觸發同一條 pipeline）
 4. 結果寫回 `last_run`，需要的話發 Telegram 摘要
+
+**claude 額度用罄 → 記下 reset 時間、排補跑**（2026-09-06 加，設計沿用
+`Arthur_App/scripts/lib/claude_guard.py`，同一份共用 state）：
+- `transcript-note/scripts/analyze.py` 三道偵測：開跑前 `claude_guard.blocked_until()` 預檢、
+  stream-json 第一行 `rate_limit_event` 的 status/resetsAt、純文字「hit your … limit · resets 5:40am」。
+  撞牆就印 `QUOTA_EXCEEDED:<epoch>` 並 **exit 75**（跟一般失敗分開）。
+- `run_nightly_notes` 看到 job `quota_hit` 就 **中止整輪**（剩下的進 `last_run.deferred`），
+  `schedule_store.schedule_retry()` 把 `retry_at` 設成 reset + 120 秒；worker loop 到時間以
+  `trigger="retry"` 再跑（挑選邏輯本來就只挑沒筆記的，所以自然只補沒做完的）。
+  補跑不受「今天跑過了」和啟用開關限制。連續 3 次仍撞牆就放棄並在 Telegram 說明。
+- 開跑前也會先看共用 state：別的元件（stock-radar）剛撞牆就直接排補跑，不白打。
+- 前端：狀態頁摘要與排程 sheet 的 hero 都會顯示「額度用罄，HH:MM 自動補跑（第 n/3 次）」。
 
 **排程判定**（`schedule_store.due_now`）：不是比對 HH:MM，而是
 「已過今天的排定時間 + 今天還沒跑過 + 沒超過補跑視窗」。worker 每 30 秒 tick 一次，

@@ -5334,13 +5334,16 @@ init();
       meta.textContent='';
       return;
     }
-    const g=run.generated||[], sk=run.skipped||[], f=run.failed||[];
-    meta.textContent=`${_schedFmtTs(run.started_at)} · ${run.trigger==='manual'?'手動':'排程'} · ${g.length} 篇`;
+    const g=run.generated||[], sk=run.skipped||[], f=run.failed||[], df=run.deferred||[];
+    const trig={manual:'手動',retry:'補跑'}[run.trigger]||'排程';
+    meta.textContent=`${_schedFmtTs(run.started_at)} · ${trig} · ${g.length} 篇`;
     const rows=[
       ...g.map(i=>schedItem('ok',   i.channel, i.title, '')),
       ...sk.map(i=>schedItem('skip',i.channel, i.title, i.reason)),
       ...f.map(i=>schedItem('err',  i.channel, i.title, i.reason)),
+      ...df.map(i=>schedItem('skip',i.channel, i.title, i.reason)),
     ];
+    if(run.retry_at)rows.push(schedItem('skip','', `claude 額度用罄，${_schedFmtTs(run.retry_at)} 自動補跑`, ''));
     if(run.error)rows.push(schedItem('err','', run.error, ''));
     el.innerHTML=rows.length?rows.join(''):'<span class="sch-empty">這次沒有需要生成的影片</span>';
   }

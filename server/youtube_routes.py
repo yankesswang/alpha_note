@@ -35,13 +35,26 @@ from cache_store import (
 )
 from note_generation import get_note_provider
 from schedule_store import (
+    MAX_RETRIES,
     due_now,
     load_schedule_settings,
     mark_run_finished,
     mark_run_started,
     next_run_at,
+    retry_due,
     save_schedule_settings,
+    schedule_retry,
 )
+
+# 全系統共用的 claude 額度守門員（Arthur_App/scripts/lib/claude_guard.py）。
+# 夜間排程開跑前先看共用 state：別的元件剛撞牆的話直接排到 reset 之後，不白打一輪。
+_ARTHUR_ROOT = Path.home() / "Projects" / "Arthur_App"
+try:
+    import sys as _sys
+    _sys.path.insert(0, str(_ARTHUR_ROOT / "scripts" / "lib"))
+    import claude_guard as _guard
+except Exception:  # noqa: BLE001 — 守門員缺席不該讓排程整個掛掉
+    _guard = None
 from reading_routes import _load_inbox, _save_inbox
 from settings import (
     SERVER_DIR,
@@ -599,7 +612,9 @@ def _yt_nightly_notify(summary: dict) -> None:
     generated = summary.get("generated", [])
     skipped   = summary.get("skipped", [])
     failed    = summary.get("failed", [])
-    lines = [f"🌙 <b>夜間筆記生成完成</b>（{len(generated)} 篇）"]
+    deferred  = summary.get("deferred", [])
+    head = "夜間筆記補跑完成" if summary.get("trigger") == "retry" else "夜間筆記生成完成"
+    lines = [f"🌙 <b>{head}</b>（{len(generated)} 篇）"]
     for item in generated:
         lines.append(f"✅ {item['channel']}｜{item['title'][:60]}")
     if skipped:
@@ -612,11 +627,36 @@ def _yt_nightly_notify(summary: dict) -> None:
         lines.append(f"⚠️ 失敗 {len(failed)} 支：")
         for item in failed[:10]:
             lines.append(f"　{item['title'][:50]}（{item.get('reason', '')}）")
+    if "quota_resets_at" in summary:      # 這輪撞到 claude 額度（可能連一支都還沒開跑）
+        lines.append("")
+        retry_at = summary.get("retry_at") or 0
+        n = f"{len(deferred)} 支延後，" if deferred else ""
+        if retry_at:
+            lines.append(f"⏳ claude 額度用罄，{n}{datetime.fromtimestamp(retry_at):%m-%d %H:%M} 自動補跑")
+        else:
+            lines.append(f"⛔ claude 額度用罄，{n}補跑已達 {MAX_RETRIES} 次上限，放棄")
+        for item in deferred[:10]:
+            lines.append(f"　{item['title'][:50]}")
     send_text("\n".join(lines))
 
 
+class _QuotaHit(Exception):
+    """夜間排程撞到 claude 額度上限；resets_at 是 epoch（None = 拿不到）。"""
+
+    def __init__(self, resets_at):
+        super().__init__("claude 額度用罄")
+        self.resets_at = resets_at
+
+
 def run_nightly_notes(trigger: str = "schedule") -> dict:
-    """把所有啟用頻道的新影片跑成筆記。序列執行，避免同時開多個 Claude/Whisper。"""
+    """把所有啟用頻道的新影片跑成筆記。序列執行，避免同時開多個 Claude/Whisper。
+
+    trigger: "schedule"（排定時間）/ "manual"（立即執行）/ "retry"（額度用罄後的補跑）。
+
+    claude 額度用罄時**中止整輪**而不是一支支打空砲：把還沒跑的影片記進 deferred、
+    依 claude 回報的 reset 時間把 retry_at 寫進排程設定，worker loop 時間到會自己再跑一次
+    （挑選邏輯本來就是「沒有筆記的才排進去」，所以補跑自然只補沒做完的）。
+    """
     global _yt_nightly_running
 
     with _yt_nightly_lock:
@@ -625,7 +665,7 @@ def run_nightly_notes(trigger: str = "schedule") -> dict:
         _yt_nightly_running = True
 
     cfg = load_schedule_settings()
-    mark_run_started()
+    mark_run_started(trigger)
     summary = {
         "trigger":    trigger,
         "started_at": time.time(),
@@ -633,9 +673,20 @@ def run_nightly_notes(trigger: str = "schedule") -> dict:
         "generated":  [],
         "skipped":    [],
         "failed":     [],
+        "deferred":   [],      # 因額度用罄沒跑到／沒跑完的
+        "retry_at":   0,       # 排定的補跑時間（epoch），0 = 沒排
     }
 
+    def _entry(cand: dict, reason: str, job_id: str = "") -> dict:
+        return {"video_id": cand["video_id"], "title": cand["title"], "channel": cand["channel"],
+                "job_id": job_id, "reason": reason}
+
     try:
+        # 開跑前先看全系統共用的額度 state：別的元件（例如 stock-radar）剛撞牆，
+        # 這裡再開 claude 也只是白打。直接排到 reset 之後。
+        if _guard and (until := _guard.blocked_until()):
+            raise _QuotaHit(until)
+
         channels = _yt_nightly_channels(cfg)
         scope = "全部啟用" if cfg.get("channels_all", True) else "指定"
         print(f"[yt-night] 開始（{trigger}）：{len(channels)} 個頻道（{scope}）")
@@ -645,7 +696,7 @@ def run_nightly_notes(trigger: str = "schedule") -> dict:
         summary["candidates"] = len(candidates)
         print(f"[yt-night] 挑出 {len(candidates)} 支待生成")
 
-        for cand in candidates:
+        for idx, cand in enumerate(candidates):
             video_id = cand["video_id"]
             job_id = f"yt-night-{video_id[:8]}-{str(uuid.uuid4())[:4]}"
             _jobs[job_id] = {
@@ -665,14 +716,19 @@ def run_nightly_notes(trigger: str = "schedule") -> dict:
             _run_yt_note_pipeline(_jobs[job_id], video_id, whisper=cfg["whisper_policy"])
 
             job = _jobs[job_id]
-            entry = {
-                "video_id": video_id,
-                "title":    job.get("title") or cand["title"],
-                "channel":  cand["channel"],
-                "job_id":   job_id,
-                "reason":   job.get("phase", ""),
-            }
+            entry = _entry(cand, job.get("phase", ""), job_id)
+            entry["title"] = job.get("title") or cand["title"]
             status = job.get("status")
+
+            if job.get("quota_hit"):
+                # 這支撞牆了；後面的每一支都會白開一次 subprocess，整輪中止
+                summary["deferred"].append(entry)
+                for rest in candidates[idx + 1:]:
+                    summary["deferred"].append(_entry(rest, "額度用罄，等補跑"))
+                print(f"[yt-night] 額度用罄：{entry['channel']}｜{entry['title'][:40]}，"
+                      f"剩 {len(candidates) - idx - 1} 支延後")
+                raise _QuotaHit(job.get("quota_resets_at"))
+
             if status == "done":
                 summary["generated"].append(entry)
             elif status == "cancelled":
@@ -680,6 +736,18 @@ def run_nightly_notes(trigger: str = "schedule") -> dict:
             else:
                 summary["failed"].append(entry)
             print(f"[yt-night] {status}：{entry['channel']}｜{entry['title'][:40]}")
+    except _QuotaHit as q:
+        new_cfg = schedule_retry(q.resets_at)
+        summary["quota_resets_at"] = q.resets_at or 0
+        summary["retry_at"] = float(new_cfg.get("retry_at") or 0)
+        summary["retry_count"] = int(new_cfg.get("retry_count") or 0)
+        if summary["retry_at"]:
+            print(f"[yt-night] claude 額度用罄，"
+                  f"{datetime.fromtimestamp(summary['retry_at']):%m-%d %H:%M} 補跑"
+                  f"（第 {summary['retry_count']} 次）")
+        else:
+            summary["error"] = f"claude 額度用罄，補跑已達 {MAX_RETRIES} 次上限，放棄本輪"
+            print(f"[yt-night] {summary['error']}")
     except Exception as e:
         summary["error"] = str(e)
         print(f"[yt-night] 執行失敗：{e}")
@@ -689,7 +757,7 @@ def run_nightly_notes(trigger: str = "schedule") -> dict:
         with _yt_nightly_lock:
             _yt_nightly_running = False
 
-    if cfg.get("notify") and (summary["generated"] or summary["failed"]):
+    if cfg.get("notify") and (summary["generated"] or summary["failed"] or "quota_resets_at" in summary):
         try:
             _yt_nightly_notify(summary)
         except Exception as e:
@@ -714,8 +782,9 @@ def start_yt_nightly_note_worker() -> None:
                 now = datetime.now()
                 if not due_now(cfg, now):
                     continue
-                print(f"[yt-night] {now:%Y-%m-%d %H:%M} 觸發夜間筆記生成")
-                run_nightly_notes(trigger="schedule")
+                trig = "retry" if retry_due(cfg, now) else "schedule"
+                print(f"[yt-night] {now:%Y-%m-%d %H:%M} 觸發夜間筆記生成（{trig}）")
+                run_nightly_notes(trigger=trig)
             except Exception as e:
                 print(f"[yt-night] loop error: {e}")
 
@@ -730,6 +799,7 @@ def _schedule_payload(cfg: dict) -> dict:
         **cfg,
         "next_run_at": next_run_at(cfg),
         "running":     _yt_nightly_running,
+        "max_retries": MAX_RETRIES,
     }
 
 
@@ -1171,6 +1241,14 @@ def _run_yt_note_pipeline(job: dict, video_id: str, *, whisper: str = "ask") -> 
                         pass
                     if len(parts) >= 3:
                         job["phase"] = parts[2]
+            elif line.startswith("QUOTA_EXCEEDED:"):
+                # analyze.py 撞到 claude 額度上限：帶 reset 時間（epoch，0 = 未知）
+                job["quota_hit"] = True
+                try:
+                    job["quota_resets_at"] = float(line.split(":", 1)[1]) or None
+                except ValueError:
+                    job["quota_resets_at"] = None
+                log(line)
             else:
                 log(line)
         proc.wait()
@@ -1230,6 +1308,11 @@ def _run_yt_note_pipeline(job: dict, video_id: str, *, whisper: str = "ask") -> 
                 inbox_item["ts"] = time.time()
                 items.insert(0, inbox_item)
                 _save_inbox(items)
+        elif job.get("quota_hit"):
+            job["status"] = "error"
+            when = job.get("quota_resets_at")
+            job["phase"]  = (f"額度用罄，{datetime.fromtimestamp(when):%H:%M} 後補跑"
+                             if when else "額度用罄")
         else:
             job["status"] = "error"
             job["phase"]  = "分析失敗"
