@@ -211,6 +211,62 @@ a{color:var(--accent);text-decoration:none}
 .badge.info{background:var(--info-wash);color:var(--info)}
 .badge.accent{background:var(--accent-wash);color:var(--accent-ink)}
 
+/* ── 排程設定（sheet）───────────────────────────────── */
+.sw{position:relative;display:inline-block;width:42px;height:24px;flex-shrink:0;cursor:pointer}
+.sw input{position:absolute;opacity:0;width:0;height:0}
+.sw .tk{position:absolute;inset:0;border-radius:999px;background:var(--line-strong);transition:background .18s var(--ease)}
+.sw .tk::after{content:'';position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:#fff;
+  box-shadow:var(--shadow-sm);transition:transform .18s var(--ease)}
+.sw input:checked+.tk{background:var(--accent)}
+.sw input:checked+.tk::after{transform:translateX(18px)}
+.sw.sm{width:34px;height:20px}.sw.sm .tk::after{width:14px;height:14px}
+.sw.sm input:checked+.tk::after{transform:translateX(14px)}
+.sch-hero{display:flex;align-items:center;justify-content:space-between;gap:var(--sp-4);padding:var(--sp-4);
+  border:1px solid var(--line);border-radius:var(--r);background:var(--surface-2);margin-bottom:var(--sp-3);
+  transition:background .18s var(--ease),border-color .18s var(--ease)}
+.sch-hero.on{background:var(--accent-wash);border-color:var(--accent-line)}
+.sch-hero .k{font-size:var(--fs-2xs);color:var(--text-mute);letter-spacing:.03em;text-transform:uppercase}
+.sch-time{display:flex;align-items:center;gap:2px;margin:2px 0}
+.sch-time select{appearance:none;-webkit-appearance:none;border:none;background:none;font:inherit;padding:0;
+  font-size:var(--fs-2xl);font-weight:700;letter-spacing:-.03em;color:var(--text);cursor:pointer;font-variant-numeric:tabular-nums}
+.sch-time .colon{font-size:var(--fs-2xl);font-weight:700;color:var(--text-mute);line-height:1;margin:0 2px}
+.sch-hero .nx{font-size:var(--fs-xs);color:var(--text-dim);display:flex;align-items:center;gap:6px}
+.sch-hero .nx::before{content:'';width:7px;height:7px;border-radius:50%;background:var(--line-strong);flex-shrink:0}
+.sch-hero.on .nx::before{background:var(--ok)}
+.sch-hero.running .nx::before{background:var(--info);animation:pulse 1.2s ease-in-out infinite}
+.sch-row{display:flex;align-items:center;justify-content:space-between;gap:var(--sp-3);padding:var(--sp-3) 0;
+  border-bottom:1px solid var(--line);font-size:var(--fs-sm)}
+.sch-row:last-child{border-bottom:none}
+.sch-row .v{display:flex;align-items:center;gap:var(--sp-2);color:var(--text-dim);font-size:var(--fs-xs)}
+.sch-step{display:inline-flex;align-items:center;border:1px solid var(--line);border-radius:var(--r-sm);background:var(--bg);overflow:hidden}
+.sch-step button{width:30px;height:30px;display:grid;place-items:center;color:var(--text-dim);font-size:var(--fs-md);line-height:1}
+.sch-step button:hover{background:var(--surface-2);color:var(--text)}
+.sch-step button:disabled{opacity:.3;cursor:default;background:none}
+.sch-step input{width:40px;text-align:center;border:none;background:none;outline:none;font:inherit;color:var(--text);
+  font-size:var(--fs-sm);font-weight:600;font-variant-numeric:tabular-nums;-moz-appearance:textfield}
+.sch-step input::-webkit-outer-spin-button,.sch-step input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
+.sch-exp summary{list-style:none;cursor:pointer}
+.sch-exp summary::-webkit-details-marker{display:none}
+.sch-exp .chev{width:12px;height:12px;transition:transform .16s var(--ease)}
+.sch-exp[open] .chev{transform:rotate(90deg)}
+.sch-exp[open] summary .sch-row{border-bottom:none}
+.sch-exp-body{padding:0 0 var(--sp-3);border-bottom:1px solid var(--line)}
+.sch-chrow{display:flex;align-items:center;gap:var(--sp-3);padding:var(--sp-2) 0;font-size:var(--fs-sm);cursor:pointer}
+.sch-chrow img,.sch-chrow .ph{width:24px;height:24px;border-radius:50%;background:var(--surface-2);flex-shrink:0;object-fit:cover}
+.sch-chrow input{width:16px;height:16px;accent-color:var(--accent);margin:0;flex-shrink:0}
+.sch-list{display:grid;gap:2px;max-height:220px;overflow-y:auto}
+.sch-item{display:flex;align-items:center;gap:var(--sp-2);font-size:var(--fs-xs);padding:5px 0;min-width:0}
+.sch-item .ic{width:16px;height:16px;border-radius:50%;display:grid;place-items:center;flex-shrink:0}
+.sch-item .ic svg{width:10px;height:10px}
+.sch-item .ic.ok{background:var(--ok-wash);color:var(--ok)}
+.sch-item .ic.skip{background:var(--surface-2);color:var(--text-mute)}
+.sch-item .ic.err{background:var(--err-wash);color:var(--err)}
+.sch-item .ch{color:var(--text-mute);flex-shrink:0;max-width:110px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sch-item .t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sch-item .r{color:var(--text-mute);flex-shrink:0;font-variant-numeric:tabular-nums}
+.sch-empty{font-size:var(--fs-xs);color:var(--text-mute);padding:var(--sp-2) 0}
+.sch-note{font-size:var(--fs-2xs);color:var(--text-mute);line-height:1.7;margin:var(--sp-3) 0}
+
 /* ── Paste bar ───────────────────────────────────────── */
 #paste{
   display:flex;align-items:center;gap:var(--sp-2);
@@ -893,6 +949,7 @@ const ICON = {
 };
 
 let SETUP=null, CURRENT=null, ACT_TIMER=null;
+let SCHED_POLL=null, SHEET_KIND='';
 let LIB_FILTER='all', LIB_TAG='', LIB_CHANNEL='', MODE='find', SRC_KIND='yt', SRC_CAT='';
 
 async function api(path, opts){
@@ -917,7 +974,12 @@ function ago(d){
 
 /* ── Sheet ── */
 function openSheet(html){ $('sheet-body').innerHTML=html; $('sheet').classList.add('on'); $('scrim').classList.add('on'); }
-function closeSheet(){ $('sheet').classList.remove('on'); $('scrim').classList.remove('on'); }
+function closeSheet(){
+  $('sheet').classList.remove('on'); $('scrim').classList.remove('on');
+  if(SCHED_POLL){ clearInterval(SCHED_POLL); SCHED_POLL=null; }
+  if(SHEET_KIND==='schedule' && $('v-status').classList.contains('on')) loadStatus();
+  SHEET_KIND='';
+}
 $('scrim').onclick = closeSheet;
 
 /* ── Navigation ── */
@@ -1340,7 +1402,7 @@ async function loadStatus(){
             : '排程關閉中，新影片不會自動產生筆記。'}
           <div style="margin-top:var(--sp-3)">
             <button class="btn sm ghost" onclick="runScheduleNow(this)">立即跑一次</button>
-            <a class="btn sm ghost" href="${BASE}/console#settings/schedule" style="margin-left:var(--sp-2)">調整排程設定</a>
+            <button class="btn sm ghost" style="margin-left:var(--sp-2)" onclick="openScheduleSheet()">調整排程設定</button>
           </div>
         </div>`:''}
 
@@ -1380,6 +1442,206 @@ async function runScheduleNow(btn){
   try{ await post('/api/settings/schedule/run-now'); toast('已開始，進度看「今天」'); pollActivity(); }
   catch(e){ toast(e.message,4000); }
   finally{ btn.disabled=false; btn.textContent='立即跑一次'; }
+}
+
+
+/* ── 自動排程設定（sheet）─────────────────────────────
+   以前這裡只是連到 /console#settings/schedule，等於把人踢回舊控制台。
+   現在整個面板搬進來：改任何一格都直接 POST /api/settings/schedule 存檔。 */
+const SCH_ICO = {
+  ok: ICON.check,
+  skip: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M8 12h8"/></svg>',
+  err: ICON.alert,
+};
+const SCH_FOOT = '只掃「已啟用」的頻道，這幾支裡沒有筆記的才會排進去。Mac 在排定時間睡著的話，醒來只要還在補跑視窗內就補跑一次。';
+function schFmtTs(ts){
+  if(!ts) return '';
+  const d=new Date(ts*1000);
+  return `${d.getMonth()+1}/${d.getDate()} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`;
+}
+function schRel(ts){
+  if(!ts) return '';
+  const d=new Date(ts*1000), n=new Date();
+  const diff=Math.round((new Date(d.getFullYear(),d.getMonth(),d.getDate())-new Date(n.getFullYear(),n.getMonth(),n.getDate()))/864e5);
+  return diff===0?'今天':diff===1?'明天':`${d.getMonth()+1}/${d.getDate()}`;
+}
+function schStepper(id,min,max,unit){
+  return `<span class="v"><span class="sch-step">
+    <button type="button" data-step="-1" data-target="${id}" aria-label="減少">−</button>
+    <input type="number" id="${id}" min="${min}" max="${max}" value="${min}">
+    <button type="button" data-step="1" data-target="${id}" aria-label="增加">+</button>
+  </span>${unit}</span>`;
+}
+function openScheduleSheet(){
+  SHEET_KIND='schedule';
+  openSheet(`<h3>自動排程</h3><p class="sub">每天固定時間檢查訂閱頻道的新影片，自動產生筆記。改了會立刻儲存。</p>
+    <div class="sch-hero" id="sch-hero">
+      <div><div class="k">每天</div>
+        <div class="sch-time"><select id="sch-hour" aria-label="執行時間 — 小時"></select><span class="colon">:</span><select id="sch-min" aria-label="執行時間 — 分鐘"></select></div>
+        <div class="nx" id="sch-next">載入中…</div></div>
+      <label class="sw" title="啟用自動排程"><input type="checkbox" id="sch-enabled"><span class="tk"></span></label>
+    </div>
+    <div class="card" style="padding:0 var(--sp-4)">
+      <div class="sch-row"><label for="sch-per">每個頻道檢查最新</label>${schStepper('sch-per',1,20,'支')}</div>
+      <div class="sch-row"><label for="sch-max">單次最多產出</label>${schStepper('sch-max',1,50,'篇')}</div>
+      <div class="sch-row"><label for="sch-catch">錯過時補跑視窗</label>${schStepper('sch-catch',0,23,'小時')}</div>
+      <div class="sch-row"><span>沒有字幕時</span>
+        <div class="seg" id="sch-whisper"><button data-v="skip">跳過</button><button data-v="auto">跑 Whisper</button></div></div>
+      <details class="sch-exp" id="sch-exp">
+        <summary><div class="sch-row"><span>指定頻道</span><span class="v"><span class="badge info" id="sch-chbadge">—</span>
+          <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></svg></span></div></summary>
+        <div class="sch-exp-body">
+          <div style="display:flex;gap:var(--sp-2);margin-bottom:var(--sp-2)">
+            <button class="btn sm ghost" type="button" onclick="schPickAll(true)">全選</button>
+            <button class="btn sm ghost" type="button" onclick="schPickAll(false)">全不選</button></div>
+          <div class="sch-list" id="sch-chlist"><span class="sch-empty">載入中…</span></div>
+          <div class="sch-note" style="margin-bottom:0">全部勾選＝之後新增的頻道也會自動納入。</div>
+        </div>
+      </details>
+      <div class="sch-row"><label for="sch-notify">完成後 Telegram 通知</label>
+        <label class="sw sm"><input type="checkbox" id="sch-notify"><span class="tk"></span></label></div>
+    </div>
+    <p class="sch-note" id="sch-foot">${SCH_FOOT}</p>
+    <div class="sect" style="margin-top:var(--sp-4)"><h2>待生成</h2><span class="hint" id="sch-pvmeta">—</span></div>
+    <div class="sch-list" id="sch-preview"><span class="sch-empty">計算中…</span></div>
+    <div style="display:flex;gap:var(--sp-2);margin-top:var(--sp-3)">
+      <button class="btn ghost" style="flex:1" type="button" onclick="schLoadPreview()">重新預覽</button>
+      <button class="btn" style="flex:1" type="button" id="sch-run" onclick="schRunNow(this)">立即執行一次</button></div>
+    <div class="sect"><h2>上次執行</h2><span class="hint" id="sch-lastmeta"></span></div>
+    <div class="sch-list" id="sch-last"><span class="sch-empty">尚未執行過</span></div>`);
+  schBind(); schLoad(); schLoadChannels(); schLoadPreview();
+}
+function schBind(){
+  const hs=$('sch-hour'), ms=$('sch-min');
+  for(let i=0;i<24;i++) hs.add(new Option(String(i).padStart(2,'0'), String(i)));
+  for(let i=0;i<60;i+=5) ms.add(new Option(String(i).padStart(2,'0'), String(i)));
+  const saveTime=()=>schSave({hour:Number(hs.value)||0, minute:Number(ms.value)||0});
+  hs.onchange=saveTime; ms.onchange=saveTime;
+  $('sch-enabled').onchange=e=>schSave({enabled:e.target.checked});
+  $('sch-notify').onchange =e=>schSave({notify:e.target.checked});
+  $('sch-per').onchange  =e=>schSave({per_channel_limit:Number(e.target.value)||3});
+  $('sch-max').onchange  =e=>schSave({max_notes_per_run:Number(e.target.value)||10});
+  $('sch-catch').onchange=e=>schSave({catch_up_hours:Number(e.target.value)||0});
+  $('sch-whisper').querySelectorAll('button').forEach(b=> b.onclick=()=>{ schSetSeg(b.dataset.v); schSave({whisper_policy:b.dataset.v}); });
+  // stepper：小整數用 ±1 直接調，改完照樣走 change 事件存檔
+  $('sheet-body').querySelectorAll('.sch-step button[data-step]').forEach(b=> b.onclick=()=>{
+    const input=$(b.dataset.target); const min=Number(input.min), max=Number(input.max);
+    const next=Math.min(max, Math.max(min, (Number(input.value)||min)+Number(b.dataset.step)));
+    if(next===Number(input.value)) return;
+    input.value=next; schSyncSteppers(); input.dispatchEvent(new Event('change'));
+  });
+}
+function schSetSeg(v){ $('sch-whisper')?.querySelectorAll('button').forEach(b=>b.classList.toggle('on', b.dataset.v===v)); }
+function schSyncSteppers(){
+  $('sheet-body').querySelectorAll('.sch-step').forEach(st=>{
+    const input=st.querySelector('input'); const v=Number(input.value);
+    st.querySelector('[data-step="-1"]').disabled = v<=Number(input.min);
+    st.querySelector('[data-step="1"]').disabled  = v>=Number(input.max);
+  });
+}
+function schRender(cfg){
+  if(!$('sch-hero')) return;   // sheet 已經關了或換成別的內容
+  $('sch-enabled').checked=!!cfg.enabled; $('sch-notify').checked=!!cfg.notify;
+  const ms=$('sch-min'), opts=[...ms.options];
+  // 設定檔被手動改成非 5 的倍數時，把該值補進選項，否則 select 會顯示錯的分鐘
+  if(!opts.some(o=>Number(o.value)===cfg.minute)){
+    const at=opts.findIndex(o=>Number(o.value)>cfg.minute);
+    ms.add(new Option(String(cfg.minute).padStart(2,'0'), String(cfg.minute)), at<0?null:ms.options[at]);
+  }
+  $('sch-hour').value=String(cfg.hour); ms.value=String(cfg.minute);
+  $('sch-per').value=cfg.per_channel_limit; $('sch-max').value=cfg.max_notes_per_run; $('sch-catch').value=cfg.catch_up_hours;
+  schSetSeg(cfg.whisper_policy||'skip'); schSyncSteppers();
+  const hero=$('sch-hero'); hero.classList.toggle('on', !!cfg.enabled); hero.classList.toggle('running', !!cfg.running);
+  $('sch-next').textContent = cfg.running ? '正在執行中'
+    : !cfg.enabled ? '已停用'
+    : cfg.next_run_at*1000<=Date.now() ? '補跑視窗內，等待執行'
+    : '下次 '+schRel(cfg.next_run_at);
+  $('sch-foot').textContent = cfg.whisper_policy==='auto'
+    ? SCH_FOOT+' 這台機器沒有 NVIDIA GPU，Whisper 跑長影片會非常久。' : SCH_FOOT;
+  schRenderLast(cfg.last_run);
+  if(cfg.running && !SCHED_POLL) schStartPoll();
+}
+async function schLoad(){
+  try{ schRender(await api('/api/settings/schedule')); }
+  catch(e){ toast('讀不到排程設定：'+e.message, 4000); }
+}
+async function schSave(patch){
+  try{ schRender(await post('/api/settings/schedule', patch)); toast('已儲存', 1200); }
+  catch(e){ toast('儲存失敗：'+e.message, 4000); }
+}
+function schItem(kind, ch, title, reason){
+  return `<div class="sch-item"><span class="ic ${kind}">${SCH_ICO[kind]}</span><span class="ch">${esc(ch)}</span>`+
+         `<span class="t">${esc(title)}</span>${reason?`<span class="r">${esc(reason)}</span>`:''}</div>`;
+}
+function schRenderLast(run){
+  const el=$('sch-last'), meta=$('sch-lastmeta'); if(!el) return;
+  if(!run || !Object.keys(run).length){ el.innerHTML='<span class="sch-empty">尚未執行過</span>'; meta.textContent=''; return; }
+  const g=run.generated||[], sk=run.skipped||[], f=run.failed||[];
+  meta.textContent=`${schFmtTs(run.started_at)} · ${run.trigger==='manual'?'手動':'排程'} · ${g.length} 篇`;
+  const rows=[...g.map(i=>schItem('ok',i.channel,i.title,'')),
+              ...sk.map(i=>schItem('skip',i.channel,i.title,i.reason)),
+              ...f.map(i=>schItem('err',i.channel,i.title,i.reason))];
+  if(run.error) rows.push(schItem('err','',run.error,''));
+  el.innerHTML = rows.length ? rows.join('') : '<span class="sch-empty">這次沒有需要生成的影片</span>';
+}
+async function schLoadPreview(){
+  const el=$('sch-preview'), meta=$('sch-pvmeta'); if(!el) return;
+  el.innerHTML='<span class="sch-empty">計算中…</span>'; meta.textContent='';
+  try{
+    const d=await api('/api/settings/schedule/preview', {signal:AbortSignal.timeout(20000)});
+    meta.textContent=`${d.count} 支`;
+    el.innerHTML = d.count
+      ? d.candidates.map(c=>`<div class="sch-item"><span class="ch">${esc(c.channel)}</span><span class="t">${esc(c.title)}</span>`+
+                            `<span class="r">${esc((c.upload_date||'').slice(5))}</span></div>`).join('')
+      : '<span class="sch-empty">目前沒有待生成的影片</span>';
+  }catch(e){ el.innerHTML=`<span class="sch-empty">預覽失敗：${esc(e.message)}</span>`; }
+}
+async function schLoadChannels(){
+  const list=$('sch-chlist'); if(!list) return;
+  try{
+    const d=await api('/api/settings/schedule/channels', {signal:AbortSignal.timeout(5000)});
+    if(!d.channels.length){ list.innerHTML='<span class="sch-empty">沒有已啟用的頻道</span>'; schBadge(); return; }
+    list.innerHTML=d.channels.map(c=>`<label class="sch-chrow">
+      <input type="checkbox" data-handle="${esc(c.handle)}"${c.selected?' checked':''}>
+      ${c.avatar?`<img src="${esc(c.avatar)}" alt="" loading="lazy" width="24" height="24">`:'<span class="ph"></span>'}
+      <span>${esc(c.name)}</span></label>`).join('');
+    list.querySelectorAll('input').forEach(b=> b.onchange=schSaveChannels);
+    schBadge();
+  }catch(e){ list.innerHTML=`<span class="sch-empty">載入失敗：${esc(e.message)}</span>`; }
+}
+function schBoxes(){ return [...document.querySelectorAll('#sch-chlist input[type=checkbox]')]; }
+function schBadge(){
+  const b=$('sch-chbadge'); if(!b) return;
+  const boxes=schBoxes(), on=boxes.filter(x=>x.checked).length;
+  b.textContent = !boxes.length ? '—' : on===boxes.length ? '全部' : on===0 ? '未選' : `${on} / ${boxes.length}`;
+  b.className = 'badge '+(boxes.length && !on ? 'warn' : 'info');
+}
+async function schSaveChannels(){
+  const boxes=schBoxes(), picked=boxes.filter(b=>b.checked).map(b=>b.dataset.handle);
+  schBadge();
+  // 全勾 = 回到「全部」，之後新增的頻道自動納入
+  const all = boxes.length>0 && picked.length===boxes.length;
+  await schSave(all ? {channels_all:true, channels:[]} : {channels_all:false, channels:picked});
+  if(!all && !picked.length) toast('沒有勾選任何頻道，排程不會產生筆記', 4000);
+  schLoadPreview();
+}
+function schPickAll(on){ schBoxes().forEach(b=>b.checked=on); schSaveChannels(); }
+async function schRunNow(btn){
+  btn.disabled=true; btn.innerHTML='<span class="spinner"></span> 啟動中';
+  try{ await post('/api/settings/schedule/run-now'); toast('已開始，進度看「今天」'); pollActivity(); schStartPoll(); }
+  catch(e){ toast(e.message, 4000); }
+  finally{ btn.disabled=false; btn.textContent='立即執行一次'; }
+}
+function schStartPoll(){
+  if(SCHED_POLL) clearInterval(SCHED_POLL);
+  SCHED_POLL=setInterval(async()=>{
+    if(!$('sch-hero')){ clearInterval(SCHED_POLL); SCHED_POLL=null; return; }
+    try{
+      const cfg=await api('/api/settings/schedule', {signal:AbortSignal.timeout(3000)});
+      schRender(cfg);
+      if(!cfg.running){ clearInterval(SCHED_POLL); SCHED_POLL=null; schLoadPreview(); }
+    }catch{}
+  }, 5000);
 }
 
 /* ══ Reader ════════════════════════════════════════════ */
@@ -1999,10 +2261,11 @@ function openSettings(){
       索引：${s.index?.notes||0} 篇筆記、${s.index?.chunks||0} 個片段<br>
       主題：<b id="cur-theme"></b>（左下角切換）</div>
     <button class="btn ghost" style="width:100%;margin-bottom:var(--sp-2)" onclick="doReindex()">重新整理索引</button>
+    <button class="btn ghost" style="width:100%;margin-bottom:var(--sp-2)" onclick="openScheduleSheet()">自動排程設定</button>
     <button class="btn ghost" style="width:100%;margin-bottom:var(--sp-2)" onclick="openOnboarding()">再看一次使用說明</button>
     <a class="btn ghost" style="width:100%;display:flex" href="${BASE}/console">開啟進階控制台</a>
     <p style="font-size:var(--fs-xs);color:var(--text-mute);text-align:center;margin:var(--sp-3) 0 0;line-height:1.7">
-      排程細項、Prompt 編輯、費用圖表目前還在進階控制台。</p>`);
+      Prompt 編輯、費用圖表目前還在進階控制台。</p>`);
   const t=$('cur-theme'); if(t && window.AlphaTheme) t.textContent = AlphaTheme.label();
 }
 async function doReindex(){
