@@ -375,6 +375,9 @@ a{color:var(--accent);text-decoration:none}
 .tbl tbody tr:hover{background:var(--surface-2)}
 .tbl .num{font-variant-numeric:tabular-nums;font-family:var(--mono);text-align:right}
 .tbl-wrap{overflow-x:auto;border:1px solid var(--line);border-radius:var(--r);background:var(--surface)}
+.tbl input[type=checkbox]{accent-color:var(--accent);width:15px;height:15px;margin:0;vertical-align:middle;cursor:pointer}
+.tbl tr.err-row td:first-child{border-left:2px solid var(--err)}
+.tbl .ph{color:var(--text-mute);font-size:var(--fs-2xs);margin-left:4px}
 
 .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:var(--sp-3)}
 .stat{border:1px solid var(--line);border-radius:var(--r);background:var(--surface);padding:var(--sp-4)}
@@ -1376,8 +1379,10 @@ async function loadStatus(){
       api('/api/settings/schedule').catch(()=>null),
       api('/api/library/weekly-review').catch(()=>null),
     ]);
+    STATUS_JOBS = jobs;
     const running = jobs.filter(j=>['running','pending','waiting'].includes(j.status));
     const failed  = jobs.filter(j=>j.status==='error');
+    const retryable = failed.filter(j=>retryTarget(j));
     const maxTheme = Math.max(1, ...((review?.themes)||[]).map(t=>t.count));
 
     $('status-body').innerHTML = `
@@ -1419,16 +1424,22 @@ async function loadStatus(){
               `<button class="chip" onclick="browseTag('${esc(t.tag)}')">${esc(t.tag)}</button>`).join('')}</div>`
         }</div>`:''}
 
-      <div class="sect"><h2>任務紀錄</h2><span class="hint">最近 ${jobs.length} 筆</span></div>
+      <div class="sect"><h2>任務紀錄</h2>
+        <span class="hint" style="display:flex;gap:var(--sp-2);align-items:center">最近 ${jobs.length} 筆${
+          retryable.length?`<button class="btn sm" id="btn-retry-sel" disabled onclick="retrySelected(this)">重試勾選的</button>`:''}</span></div>
       ${jobs.length?`<div class="tbl-wrap"><table class="tbl">
-        <thead><tr><th>標題</th><th>類型</th><th>狀態</th><th class="num">進度</th><th>時間</th></tr></thead>
-        <tbody>${jobs.slice(0,25).map(j=>`<tr>
-          <td style="max-width:340px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(j.title||j.video_id||'—')}</td>
+        <thead><tr><th style="width:28px">${retryable.length
+            ?`<input type="checkbox" id="jsel-all" title="全選失敗的任務" aria-label="全選失敗的任務" onchange="statusSelAll(this.checked)">`:''}</th>
+          <th>標題</th><th>類型</th><th>狀態</th><th class="num">進度</th><th>時間</th><th></th></tr></thead>
+        <tbody>${jobs.slice(0,25).map(j=>{ const can=j.status==='error'&&!!retryTarget(j); return `<tr class="${can?'err-row':''}">
+          <td>${can?`<input type="checkbox" class="jsel" value="${esc(j.job_id)}" onchange="statusSelChanged()" aria-label="勾選">`:''}</td>
+          <td style="max-width:340px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(jobTitle(j))}">${esc(jobTitle(j))}</td>
           <td style="color:var(--text-mute)">${esc(JOB_TYPE[j.type]||j.type)}</td>
-          <td>${statusBadge(j)}</td>
+          <td style="white-space:nowrap">${statusBadge(j)}${j.status==='error'&&j.phase?`<span class="ph">${esc(j.phase)}</span>`:''}</td>
           <td class="num">${j.progress ?? 0}%</td>
           <td style="color:var(--text-mute);white-space:nowrap">${j.started_at?new Date(j.started_at*1000).toLocaleString('zh-TW',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}):''}</td>
-        </tr>`).join('')}</tbody></table></div>`
+          <td>${can?`<button class="btn sm ghost" onclick="retryJobRecords(['${esc(j.job_id)}'],this)">重試</button>`:''}</td>
+        </tr>`}).join('')}</tbody></table></div>`
         :`<div class="empty">還沒有任務紀錄。</div>`}`;
   }catch(e){ $('status-body').innerHTML=`<div class="empty">${esc(e.message)}</div>`; }
 }
@@ -1439,6 +1450,57 @@ function statusBadge(j){
     pending:['info','排隊中'],waiting:['warn','等待確認'],cancelled:['warn','已取消']};
   const [c,l]=map[j.status]||['info',j.status];
   return `<span class="badge ${c}">${esc(l)}</span>`;
+}
+/* ── 任務紀錄：失敗重試（單筆／勾選批次）──
+   重試不是「把同一個 job 再跑一次」，而是依任務類型重新送一次原本的請求：
+   YouTube 走 /api/library/add、快速摘要走 quick、Podcast 走 episodes/analyze 或 download。
+   同一支影片失敗好幾次（例如夜間排程連撞三次）只會重送一次。 */
+let STATUS_JOBS=[];
+function jobTitle(j){
+  return j.title || (j.podcast_name ? `${j.podcast_name} EP${j.episode||''}` : '') || j.video_id || '—';
+}
+function retryTarget(j){
+  if(j.video_id){
+    const url='https://www.youtube.com/watch?v='+j.video_id;
+    return j.type==='alpha_quick'
+      ? {key:'q:'+j.video_id,  path:'/api/library/add', body:{url, mode:'quick'}}
+      // 批次重試不自動跑 Whisper：沒字幕的一支就是好幾小時，要跑請從「來源」單獨點
+      : {key:'yt:'+j.video_id, path:'/api/library/add', body:{url, mode:'full', allow_whisper:false}};
+  }
+  if(j.podcast_id && j.episode){
+    const ep=`${j.podcast_id}_${j.episode}`;
+    return j.type==='pod_download'
+      ? {key:'pd:'+ep, path:'/api/download', body:{podcast_id:j.podcast_id, episode:j.episode}}
+      : {key:'pa:'+ep, path:`/api/episodes/${encodeURIComponent(ep)}/analyze`, body:{}};
+  }
+  return null;
+}
+async function retryJobRecords(ids, btn){
+  const targets=new Map();
+  ids.forEach(id=>{ const j=STATUS_JOBS.find(x=>x.job_id===id); const t=j&&retryTarget(j); if(t&&!targets.has(t.key)) targets.set(t.key,t); });
+  if(!targets.size){ toast('沒有可以重試的任務'); return; }
+  const label=btn?btn.textContent:'';
+  if(btn){ btn.disabled=true; btn.innerHTML='<span class="spinner"></span> 送出中'; }
+  let ok=0; const fails=[];
+  for(const t of targets.values()){
+    try{ const r=await post(t.path, t.body); if(r.job_id) track(r.job_id); ok++; }
+    catch(e){ fails.push(e.message); }
+  }
+  if(btn){ btn.disabled=false; btn.textContent=label; }
+  toast(fails.length ? `已重試 ${ok} 個，${fails.length} 個送不出去：${fails[0]}`
+                     : `已重新開始 ${ok} 個任務，進度看「今天」`, 4500);
+  askNotify();
+  setTimeout(loadStatus, 1500);
+}
+function statusSelChanged(){
+  const boxes=[...document.querySelectorAll('#status-body input.jsel')];
+  const n=boxes.filter(b=>b.checked).length;
+  const btn=$('btn-retry-sel'); if(btn){ btn.disabled=!n; btn.textContent=n?`重試勾選的（${n}）`:'重試勾選的'; }
+  const all=$('jsel-all'); if(all){ all.checked=boxes.length>0&&n===boxes.length; all.indeterminate=n>0&&n<boxes.length; }
+}
+function statusSelAll(on){ document.querySelectorAll('#status-body input.jsel').forEach(b=>b.checked=on); statusSelChanged(); }
+function retrySelected(btn){
+  retryJobRecords([...document.querySelectorAll('#status-body input.jsel:checked')].map(b=>b.value), btn);
 }
 async function runScheduleNow(btn){
   btn.disabled=true; btn.innerHTML='<span class="spinner"></span> 執行中';
