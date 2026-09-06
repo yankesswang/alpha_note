@@ -723,11 +723,30 @@ def _yt_fetch_channel_avatar_from_html(handle: str) -> str:
         return ""
 
 
+def _yt_run_flat_playlist(url: str, playlist_args: list[str]) -> list[str]:
+    """跑一次 yt-dlp --flat-playlist，回傳非空輸出行；失敗回空 list。"""
+    try:
+        r = subprocess.run(
+            ["yt-dlp", "--flat-playlist", *playlist_args,
+             "--print", YT_FLAT_VIDEO_PRINT, url],
+            capture_output=True, text=True, timeout=120,
+        )
+    except Exception as e:
+        print(f"[yt-fetch] {url} yt-dlp 執行失敗：{e}")
+        return []
+
+    lines = [l for l in r.stdout.splitlines() if l.strip()]
+    if not lines:
+        tail = (r.stderr or "").strip().splitlines()
+        print(f"[yt-fetch] {url} 沒有輸出（rc={r.returncode}）：{tail[-1] if tail else ''}")
+    return lines
+
+
 def _fetch_remote_yt_videos(handle: str, limit: int | None = None) -> list:
     """用 yt-dlp 拉 YT 頻道影片清單，寫入 _remote_yt_cache。"""
     if not handle.startswith("@"):
         handle = "@" + handle
-    cached_videos, _ = load_cached_youtube_videos(handle)
+    cached_videos, cached_meta = load_cached_youtube_videos(handle)
     cached_by_id = {video["id"]: video for video in cached_videos}
 
     with _remote_cache_lock:
@@ -740,17 +759,15 @@ def _fetch_remote_yt_videos(handle: str, limit: int | None = None) -> list:
         rss_dates = _yt_fetch_rss_dates(channel_id) if channel_id else {}
         playlist_args = ["--playlist-items", f"1-{limit}"] if limit and limit > 0 else []
 
-        try:
-            r = subprocess.run(
-                ["yt-dlp", "--flat-playlist", *playlist_args,
-                 "--print", YT_FLAT_VIDEO_PRINT,
-                 f"https://www.youtube.com/{handle}/videos"],
-                capture_output=True, text=True, timeout=120,
+        lines = _yt_run_flat_playlist(f"https://www.youtube.com/{handle}/videos", playlist_args)
+        if not lines and channel_id:
+            # handle 被改名時 YouTube 直接回 404，改用永遠不變的 channel_id 再試一次。
+            print(f"[yt-fetch] {handle} 用 handle 抓不到，改用 channel_id {channel_id} 重試（handle 可能已改名）")
+            lines = _yt_run_flat_playlist(
+                f"https://www.youtube.com/channel/{channel_id}/videos", playlist_args
             )
-        except Exception:
-            return []
 
-        for line in r.stdout.strip().splitlines():
+        for line in lines:
             video = _yt_parse_flat_video_line(line, rss_dates)
             if video:
                 cached = cached_by_id.get(video["id"], {})
@@ -759,6 +776,17 @@ def _fetch_remote_yt_videos(handle: str, limit: int | None = None) -> list:
                 if not video.get("duration"):
                     video["duration"] = cached.get("duration", "")
                 videos.append(video)
+
+        if not videos:
+            # 抓不到就保留既有快取。之前這裡會直接寫入空清單，handle 改名或
+            # yt-dlp 暫時失敗都會把整個頻道洗成 0 支影片。
+            print(f"[yt-fetch] {handle} 抓到 0 支影片，保留既有快取（{len(cached_videos)} 支）")
+            with _remote_cache_lock:
+                if cached_videos:
+                    _remote_yt_cache[handle] = list(cached_videos)
+                if cached_meta.get("details_ready"):
+                    _remote_yt_details_ready.add(handle)
+            return cached_videos
 
         # Publish the full flat playlist first. Then keep updating the same
         # cache while slower per-video metadata fills in dates and durations.

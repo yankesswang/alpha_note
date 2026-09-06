@@ -16,11 +16,19 @@ fi
 YT_URL=$(python3 -c "import json; d=json.load(open('$WORK_DIR/meta.json')); print(d.get('webpage_url',''))" 2>/dev/null)
 YT_URL="$YT_URL" VIDEO_ID="$VIDEO_ID" WORK_DIR="$WORK_DIR" python3 "$SCRIPT_DIR/generate_note.py"
 
-# ── Step 6: Update 待看影片與Podcast清單 ────────────────────────────────────────────────
-WORK_DIR="$WORK_DIR" python3 "$SCRIPT_DIR/update_reading_list.py"
+# ── Steps 6 / 6b：清單與索引 ─────────────────────────────────────────────────
+# 這兩步只碰 vault 裡的衍生檔案。以前它們共用 set -e，Step 6 一掛（vault 的
+# dataless 佔位檔讀不到）就連 Step 6b 和報告都不會跑，筆記卻已經寫好了。
+# 現在各自獨立失敗，最後才一起回報。
+set +e
 
-# ── Step 6b: Update _INDEX.md ────────────────────────────────────────────────
+WORK_DIR="$WORK_DIR" python3 "$SCRIPT_DIR/update_reading_list.py"
+RC_LIST=$?
+
 WORK_DIR="$WORK_DIR" VIDEO_ID="$VIDEO_ID" python3 "$SCRIPT_DIR/update_index.py"
+RC_INDEX=$?
+
+set -e
 
 # ── Step 7: Report ───────────────────────────────────────────────────────────
 python3 << PYEOF
@@ -46,3 +54,9 @@ print(f"✓ Chapters:  {'yes (' + str(len(info.get('chapters',[]))) + ')' if inf
 print(f"✓ Transcript: {'CC subtitles' if has_vtt else 'description only'}")
 print(f"\nWork dir: {work_dir}")
 PYEOF
+
+# ── 後處理狀態 ───────────────────────────────────────────────────────────────
+if [ "$RC_LIST" -ne 0 ] || [ "$RC_INDEX" -ne 0 ]; then
+  echo "WARN: 後處理有步驟失敗（待看清單 exit=$RC_LIST，_INDEX exit=$RC_INDEX）"
+  exit 2
+fi

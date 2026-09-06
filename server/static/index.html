@@ -6,6 +6,7 @@
 <title>Knowledge Notes</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%237c6af7'/><text x='50%' y='54%' dominant-baseline='middle' text-anchor='middle' font-size='20'>🎙</text></svg>">
 <script src="/marked.min.js"></script>
+<script src="theme.js"></script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -53,6 +54,12 @@
   --blue: #435ee5;
   --read-bg: #f0faf0;
   --unread-bg: #ffffff;
+
+  /* Inter carries zero CJK glyphs, so the Chinese in every note fell through
+     to whatever -apple-system resolved to. Name the CJK faces explicitly:
+     Inter handles latin + numerals, PingFang/Noto handles 中文. */
+  --font-ui: 'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang TC','PingFang SC','Hiragino Sans','Microsoft JhengHei','Noto Sans TC',Roboto,'Helvetica Neue',Arial,sans-serif;
+  --font-read: 'Inter','PingFang TC','PingFang SC','Hiragino Sans','Microsoft JhengHei','Noto Sans TC',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;
 }
 *{box-sizing:border-box;margin:0;padding:0}
 /* Clip the off-canvas settings drawer (position:fixed, slid out via translateX)
@@ -61,7 +68,7 @@
    `clip` (not hidden) avoids establishing a scroll container, so the sticky #nav
    keeps working. */
 html{overflow-x:clip}
-body{background:var(--bg);color:var(--text);font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;min-height:100vh;overflow-x:clip}
+body{background:var(--bg);color:var(--text);font-family:var(--font-ui);min-height:100vh;overflow-x:clip}
 
 /* ── TOP NAV ── */
 #nav{height:64px;background:#ffffff;border-bottom:1px solid #dadad3;display:flex;align-items:center;padding:0 20px;gap:0;position:sticky;top:0;z-index:100}
@@ -188,44 +195,108 @@ body{background:var(--bg);color:var(--text);font-family:'Inter',-apple-system,Bl
 #detail-audio.on{display:block}
 #aud{width:100%;height:30px}
 
-/* Note content */
-.nwrap{max-width:100%;padding:22px 22px 50px}
-.md{font-size:14px;line-height:1.8;color:var(--text)}
-.md h1{font-size:19px;font-weight:700;margin:24px 0 10px;padding-bottom:5px;border-bottom:1px solid var(--border)}
-.md h2{font-size:15px;font-weight:700;margin:22px 0 9px;padding-bottom:4px;border-bottom:1px solid var(--border)}
-.md h3{font-size:13px;font-weight:700;margin:16px 0 6px;color:#e60023}
-.md h4{font-size:12px;font-weight:600;margin:10px 0 4px;color:var(--text-dim)}
-.md p{margin-bottom:10px}
-.md ul,.md ol{padding-left:20px;margin-bottom:10px}
-.md li{margin-bottom:4px}
-.md strong{color:#211922;font-weight:600}
-.md em{color:var(--text-dim)}
-.md code{background:var(--surface2);padding:1px 5px;border-radius:3px;font-size:12px;font-family:monospace}
-.md pre{background:var(--surface2);border:1px solid var(--border);border-radius:6px;padding:12px;overflow-x:auto;margin:10px 0}
-.md pre code{background:none;padding:0}
-.md blockquote{border-left:3px solid #e60023;padding-left:12px;color:var(--text-dim);margin:10px 0}
-.md table{width:100%;border-collapse:collapse;margin:12px 0;font-size:13px}
-.md th{background:var(--surface2);padding:7px 11px;text-align:left;font-weight:600;border:1px solid var(--border)}
-.md td{padding:6px 11px;border:1px solid var(--border)}
-.md tr:hover td{background:var(--surface2)}
-.md hr{border:none;border-top:1px solid var(--border);margin:16px 0}
-.md img{max-width:100%;border-radius:6px;margin:6px 0}
-.md a{color:#e60023;text-decoration:none}
-.md a:hover{text-decoration:underline}
-.md mark{background:#fbbf2455;color:var(--text);border-radius:2px;padding:0 2px}
-.tldr-card{background:var(--surface2);border:1px solid var(--border);border-left:3px solid #e60023;border-radius:7px;padding:13px 15px;margin-bottom:20px}
-.tldr-card h3{font-size:10px;text-transform:uppercase;letter-spacing:1px;color:#e60023;margin-bottom:10px}
-.tldr-row{display:flex;gap:8px;margin-bottom:6px;font-size:13px}
+/* ── Note reading surface ─────────────────────────────────────
+   A reading column, not an app pane. Long zh-TW + en notes with
+   3-deep outlines, timestamp links and data tables.
+   Rules for this block:
+     measure: 648px text column (~40 CJK / ~74 latin chars per line)
+     scale:   16 body / 19 h3 / 24 h2 / 30 h1 (h3 must outrank body)
+     rhythm:  every block gap > the 13px line gap, or blocks blur together
+     radius:  inline 3px, blocks 8px. Nothing else.
+     accent:  one red, reserved for links, marks and section rules  */
+.nwrap{width:100%;max-width:704px;margin-inline:auto;padding:36px clamp(16px,4%,28px) 120px;font-family:var(--font-read)}
+.md{
+  font-family:var(--font-read);
+  font-size:16px;
+  line-height:1.85;
+  color:var(--charcoal);
+  overflow-wrap:break-word;
+  line-break:strict;
+  hanging-punctuation:allow-end;
+  -webkit-font-smoothing:antialiased;
+}
+.md p,.md li{text-wrap:pretty}
+.md>:first-child{margin-top:0}
+.md h1,.md h2,.md h3,.md h4{scroll-margin-top:16px;color:var(--ink-soft);font-weight:700}
+.md h1{font-size:30px;line-height:1.3;letter-spacing:-.02em;margin:0 0 20px}
+/* `##` = the 5-6 top-level sections. A short accent rule marks each one;
+   a full-width hairline per section was 6 lines of noise per note. */
+.md h2{font-size:24px;line-height:1.4;letter-spacing:-.012em;margin:52px 0 16px}
+.md h2::before{content:'';display:block;width:26px;height:3px;background:var(--accent);margin-bottom:14px}
+/* `###` = chapter headings. Previously 13px red, i.e. smaller and louder
+   than the body it introduced. Now bigger, ink-coloured, and the red is
+   spent on the timestamp instead. */
+.md h3{font-size:19px;line-height:1.5;letter-spacing:-.006em;margin:34px 0 12px}
+.md h3 a,.md h3 .ts-tag{font-size:.8em;font-weight:600;font-variant-numeric:tabular-nums;color:var(--accent);background:var(--accent-dim);padding:2px 7px;border-radius:3px;text-decoration:none;vertical-align:.08em;white-space:nowrap}
+.md h3 a:hover{background:rgba(230,0,35,.16);text-decoration:none}
+.md h4{font-size:16px;margin:22px 0 8px}
+.md p{margin:0 0 1.15em}
+.md ul,.md ol{margin:0 0 1.15em;padding-left:1.4em}
+.md li{margin-bottom:.55em}
+.md li:last-child{margin-bottom:0}
+.md li::marker{color:var(--stone)}
+.md ol>li::marker{color:var(--mute);font-variant-numeric:tabular-nums}
+/* nested outline levels get a guide rail; without it 3-deep bullets read
+   as one flat run of text */
+.md li>ul,.md li>ol{margin:.55em 0 .15em .15em;padding-left:1.75em;border-left:1px solid var(--hairline-soft)}
+/* `**label**：body` is the dominant sentence shape in these notes, so bold
+   carries real weight: body sits at charcoal, bold at true ink. */
+.md strong{color:var(--ink);font-weight:700}
+.md em{color:inherit}
+.md code{font-family:ui-monospace,SFMono-Regular,'JetBrains Mono',Menlo,monospace;font-size:.86em;background:var(--surface-card);border:1px solid var(--hairline-soft);border-radius:3px;padding:.1em .34em;color:var(--ink-soft)}
+.md pre{background:var(--surface-card);border:1px solid var(--hairline);border-radius:8px;padding:16px 18px;overflow-x:auto;margin:0 0 1.15em;line-height:1.7}
+.md pre code{background:none;border:none;padding:0;font-size:13.5px}
+.md blockquote{border-left:3px solid var(--accent);padding:2px 0 2px 18px;color:var(--charcoal);margin:1.4em 0}
+.md blockquote>:last-child{margin-bottom:0}
+/* tables scroll inside their own container so a wide 數據速查 never widens
+   the reading column; rows are separated by one rule, not a full grid */
+.md .tw{overflow-x:auto;margin:1.5em 0;-webkit-overflow-scrolling:touch}
+.md table{width:100%;border-collapse:collapse;font-size:15px;line-height:1.65;font-variant-numeric:tabular-nums}
+.md th{text-align:left;font-weight:700;color:var(--ink-soft);padding:9px 16px 9px 0;border-bottom:2px solid var(--charcoal);white-space:nowrap}
+.md td{padding:10px 16px 10px 0;border-bottom:1px solid var(--hairline-soft);vertical-align:top}
+.md th:last-child,.md td:last-child{padding-right:0}
+.md tbody tr:last-child td{border-bottom:none}
+.md tbody tr:hover td{background:var(--surface-card)}
+.md hr{border:none;height:1px;background:var(--hairline-soft);margin:2.6em 0}
+.md img{display:block;max-width:100%;height:auto;border-radius:8px;border:1px solid var(--hairline-soft);margin:1.5em 0}
+.md a{color:var(--accent);text-decoration:underline;text-decoration-color:rgba(230,0,35,.3);text-decoration-thickness:1px;text-underline-offset:3px;overflow-wrap:anywhere}
+.md a:hover{text-decoration-color:var(--accent)}
+.md mark{background:#fcd34d5c;color:inherit;border-radius:3px;padding:.08em .18em;box-decoration-break:clone;-webkit-box-decoration-break:clone}
+/* TL;DR is the one section worth reading before the other six, so it gets to
+   look like a summary instead of section #1. The accent bar is an inset shadow,
+   not a border-left: a 3px border mitres into its 1px neighbours and tapers
+   against the 8px radius. */
+.md .tldr-block{background:var(--surface-soft);border:1px solid var(--hairline-soft);box-shadow:inset 3px 0 0 var(--accent);border-radius:8px;padding:22px 22px 22px 25px;margin:0 0 44px}
+.md .tldr-block>h2{font-size:19px;margin:0 0 14px}
+.md .tldr-block>h2::before{display:none}
+.md .tldr-block>:last-child{margin-bottom:0}
+/* Older notes carry their summary as an Obsidian callout (`> [!abstract] TL;DR`)
+   instead of a `## TL;DR` section. Same panel, so both vintages read alike. */
+.md .cal{background:var(--surface-soft);border:1px solid var(--hairline-soft);box-shadow:inset 3px 0 0 var(--accent);border-radius:8px;padding:20px 22px 20px 25px;margin:0 0 32px;color:var(--charcoal)}
+.md .cal>:last-child{margin-bottom:0}
+.md .cal-t{font-size:19px;font-weight:700;color:var(--ink-soft);margin:0 0 12px}
+/* Vault screenshots (`![[...shot_01....jpg]]`) live in Obsidian and are not
+   served over HTTP, so mark the position quietly instead of shouting a filename */
+.md .embed-tag{display:inline-block;font-size:12px;font-weight:600;color:var(--mute);background:var(--surface-card);border:1px solid var(--hairline-soft);border-radius:3px;padding:2px 8px}
+
+/* Parsed-note fallback (no note-raw available) — same scale as .md above */
+.tldr-card{background:var(--surface-soft);border:1px solid var(--hairline-soft);box-shadow:inset 3px 0 0 var(--accent);border-radius:8px;padding:20px 20px 20px 23px;margin-bottom:32px}
+.tldr-card h3{font-size:17px;font-weight:700;color:var(--ink-soft);margin-bottom:14px}
+.tldr-row{display:flex;gap:12px;margin-bottom:10px;font-size:15px;line-height:1.75}
 .tldr-row:last-child{margin-bottom:0}
-.tldr-k{color:var(--text-dim);min-width:100px;flex-shrink:0;font-weight:500}
-.sec-grid{display:flex;flex-direction:column;gap:8px}
-.sec-card{background:var(--surface2);border:1px solid var(--border);border-radius:7px;padding:11px 14px}
-.sec-card h4{font-size:13px;font-weight:700;margin-bottom:7px;display:flex;align-items:center;gap:6px}
-.ts-chip{font-size:10px;color:#e60023;background:rgba(230,0,35,0.08);padding:1px 5px;border-radius:3px;cursor:pointer}
-.ts-chip:hover{filter:brightness(.9)}
-.sec-card ul{padding-left:15px}
-.sec-card li{font-size:13px;line-height:1.6;margin-bottom:2px}
-.insight-item{background:var(--surface2);border:1px solid var(--border);border-left:3px solid #e60023;border-radius:6px;padding:8px 12px;font-size:13px;line-height:1.6;margin-bottom:7px}
+.tldr-k{color:var(--mute);min-width:104px;flex-shrink:0;font-weight:600}
+.nsec-h{font-family:var(--font-read);font-size:24px;font-weight:700;letter-spacing:-.012em;color:var(--ink-soft);margin:44px 0 16px}
+.nsec-h::before{content:'';display:block;width:26px;height:3px;background:var(--accent);margin-bottom:14px}
+.sec-grid{display:flex;flex-direction:column;gap:14px}
+.sec-card{background:var(--surface-soft);border:1px solid var(--hairline-soft);border-radius:8px;padding:16px 20px}
+.sec-card h4{font-size:17px;font-weight:700;color:var(--ink-soft);margin-bottom:10px;display:flex;align-items:center;gap:8px;line-height:1.5}
+.ts-chip{font-size:12px;font-weight:600;font-variant-numeric:tabular-nums;color:var(--accent);background:var(--accent-dim);padding:2px 7px;border-radius:3px;cursor:pointer;white-space:nowrap}
+.ts-chip:hover{background:rgba(230,0,35,.16)}
+.sec-card ul{padding-left:1.4em}
+.sec-card li{font-size:15px;line-height:1.8;margin-bottom:.5em}
+.sec-card li:last-child{margin-bottom:0}
+.sec-card li::marker{color:var(--stone)}
+.insight-item{background:var(--surface-soft);border:1px solid var(--hairline-soft);box-shadow:inset 3px 0 0 var(--accent);border-radius:8px;padding:13px 16px 13px 19px;font-size:15px;line-height:1.8;margin-bottom:10px}
 
 /* Transcript panel */
 #tp-panel{display:none;flex-direction:column;border-left:1px solid var(--border);width:280px;min-width:160px;max-width:60vw;flex-shrink:0;overflow:hidden;position:relative}
@@ -557,6 +628,116 @@ body.hl-mode #detail-body mark:hover{background:#fbbf2480;outline:2px solid #fbb
 #settings-content::-webkit-scrollbar-thumb{background:var(--border);border-radius:4px}
 .s-pane{display:none}
 .s-pane.active{display:block}
+/* ── Schedule pane ── */
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+.sch-num{font-variant-numeric:tabular-nums;font-feature-settings:"tnum" 1}
+
+/* Hero：整個分頁唯一的重點，時間本身就是輸入元件 */
+.sch-hero{display:flex;align-items:center;gap:16px;padding:16px 16px 16px 18px;border:1px solid var(--border);border-radius:12px;background:var(--surface);position:relative;overflow:hidden;transition:border-color .18s,background .18s}
+.sch-hero::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--stone);transition:background .18s}
+.sch-hero.on::before{background:var(--accent)}
+.sch-hero.running::before{background:var(--blue)}
+.sch-hero-main{flex:1;min-width:0}
+.sch-hero-kicker{font-size:10px;font-weight:700;letter-spacing:.09em;text-transform:uppercase;color:var(--text-muted)}
+/* 原生 input[type=time] 會照瀏覽器 locale 印成「上午03:00」，而把它藏起來自己畫，
+   就會變成點下去毫無視覺回饋。改用兩個 select 直接當大字：點擊跳原生下拉，
+   桌機／手機／鍵盤都有現成的可視回饋，也保證是 24 小時制。 */
+.sch-time{display:flex;align-items:center;margin:1px 0 3px}
+.sch-time select{appearance:none;-webkit-appearance:none;border:none;background:none;margin:0;padding:0 3px;
+  font-family:inherit;font-size:34px;font-weight:700;line-height:1.12;letter-spacing:-.025em;
+  font-variant-numeric:tabular-nums;color:var(--text);cursor:pointer;border-radius:7px;text-align:center;
+  transition:background .15s,color .18s}
+.sch-time select:hover{background:var(--surface-card)}
+.sch-time select:focus{outline:none}
+.sch-time select:focus-visible{outline:2px solid var(--focus-outer);outline-offset:1px}
+.sch-colon{font-size:34px;font-weight:700;line-height:1.12;letter-spacing:-.025em;color:var(--text);pointer-events:none;transition:color .18s;margin:0 -3px}
+.sch-time-caret{color:var(--stone);margin-left:4px;flex-shrink:0;transition:color .15s}
+.sch-time:hover .sch-time-caret{color:var(--text-muted)}
+.sch-hero:not(.on) .sch-time select,.sch-hero:not(.on) .sch-colon{color:var(--text-muted)}
+.sch-hero-sub{font-size:11.5px;color:var(--text-dim);font-variant-numeric:tabular-nums;display:flex;align-items:center;gap:6px}
+.sch-dot{width:5px;height:5px;border-radius:50%;background:var(--stone);flex-shrink:0}
+.sch-hero.on .sch-dot{background:var(--accent)}
+.sch-hero.running .sch-dot{background:var(--blue);animation:schPulse 1.6s ease-in-out infinite}
+@keyframes schPulse{0%,100%{opacity:1}50%{opacity:.25}}
+
+/* 規格列：把設定當成一份規格表，而不是八個一樣重的表單區塊 */
+.sch-specs{margin-top:18px;border-top:1px solid var(--hairline-soft)}
+.sch-row{display:flex;align-items:center;gap:12px;min-height:42px;padding:5px 2px;border-bottom:1px solid var(--hairline-soft)}
+.sch-row-k{flex:1;min-width:0;font-size:12px;color:var(--text-dim);font-weight:500}
+.sch-row-k label{cursor:pointer}
+.sch-row-v{display:flex;align-items:center;gap:7px;flex-shrink:0}
+.sch-unit{font-size:11px;color:var(--text-muted);min-width:12px}
+
+/* Stepper：小整數用 ±1 直接調，不用瀏覽器原生 spinner */
+.sch-step{display:inline-flex;align-items:center;border:1px solid var(--border);border-radius:8px;background:var(--surface-card);overflow:hidden}
+.sch-step button{width:34px;height:34px;border:none;background:none;color:var(--text-muted);cursor:pointer;display:flex;align-items:center;justify-content:center;transition:background .15s,color .15s;padding:0}
+.sch-step button:hover{background:var(--secondary-bg);color:var(--text)}
+.sch-step button:active{background:var(--secondary-pressed)}
+.sch-step button:disabled{opacity:.3;cursor:default;background:none;color:var(--text-muted)}
+.sch-step button:focus-visible{outline:2px solid var(--focus-outer);outline-offset:-2px}
+.sch-step input[type="number"]{width:34px;padding:0;text-align:center;border:none;border-left:1px solid var(--border);border-right:1px solid var(--border);border-radius:0;background:var(--canvas);color:var(--text);font-family:inherit;font-size:13px;font-weight:600;line-height:34px;height:34px;font-variant-numeric:tabular-nums;-moz-appearance:textfield}
+.sch-step input[type="number"]::-webkit-outer-spin-button,.sch-step input[type="number"]::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
+.sch-step input[type="number"]:focus{outline:none;box-shadow:none;border-color:var(--border)}
+.sch-step input[type="number"]:focus-visible{outline:2px solid var(--focus-outer);outline-offset:-2px}
+
+.seg-sm .seg-btn{padding:4px 10px;font-size:11px}
+.s-switch{position:relative;display:inline-block;width:38px;height:22px;flex-shrink:0;cursor:pointer}
+/* 視覺維持 38×22，命中區用 ::before 撐到 44×44 以符合觸控最小尺寸 */
+.s-switch::before{content:"";position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:44px;height:44px}
+.s-switch input{opacity:0;width:0;height:0;position:absolute}
+.s-switch-track{position:absolute;inset:0;background:var(--stone);border-radius:999px;transition:background .18s}
+.s-switch-track::after{content:"";position:absolute;left:3px;top:3px;width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.25);transition:transform .18s}
+.s-switch input:checked + .s-switch-track{background:var(--accent)}
+.s-switch input:checked + .s-switch-track::after{transform:translateX(16px)}
+.s-switch input:focus-visible + .s-switch-track{outline:2px solid var(--focus-outer);outline-offset:2px}
+.s-switch-sm{width:32px;height:19px}
+.s-switch-sm .s-switch-track::after{width:13px;height:13px}
+.s-switch-sm input:checked + .s-switch-track::after{transform:translateX(13px)}
+
+/* 可展開的規格列 */
+.sch-exp{border-bottom:1px solid var(--hairline-soft)}
+.sch-exp > summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:12px;min-height:42px;padding:5px 2px;user-select:none;transition:color .15s}
+.sch-exp > summary::-webkit-details-marker{display:none}
+.sch-exp > summary:hover .sch-row-k{color:var(--text)}
+.sch-exp > summary:focus-visible{outline:2px solid var(--focus-outer);outline-offset:-2px;border-radius:6px}
+.sch-chev{color:var(--text-muted);transition:transform .18s;flex-shrink:0}
+.sch-exp[open] .sch-chev{transform:rotate(90deg)}
+.sch-exp-body{padding:2px 2px 12px}
+.sch-badge{font-size:10.5px;font-weight:600;color:var(--text-dim);background:var(--surface-card);border:1px solid var(--border);border-radius:999px;padding:2px 9px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.sch-badge.warn{color:var(--error);border-color:#f5c0c0;background:#fdf1f1}
+
+.sch-foot{margin-top:11px;font-size:10.5px;line-height:1.65;color:var(--text-muted)}
+
+/* 區塊標題 */
+.sch-h{display:flex;align-items:baseline;gap:8px;margin:24px 0 8px}
+.sch-h-t{font-size:10px;font-weight:700;letter-spacing:.09em;text-transform:uppercase;color:var(--text-muted)}
+.sch-h-m{font-size:10.5px;color:var(--text-muted);font-variant-numeric:tabular-nums;margin-left:auto}
+
+/* 清單／紀錄 */
+.sch-list{max-height:250px;overflow-y:auto;border:1px solid var(--border);border-radius:10px;background:var(--surface-soft);padding:5px}
+.sch-item{display:flex;align-items:center;gap:9px;padding:5px 8px;border-radius:7px;font-size:11.5px;line-height:1.45;color:var(--text)}
+.sch-item + .sch-item{margin-top:1px}
+.sch-item-ch{color:var(--text-muted);flex-shrink:0;width:104px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:10.5px}
+.sch-item-t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sch-item-r{color:var(--text-muted);font-size:10.5px;flex-shrink:0}
+.sch-ico{flex-shrink:0;display:flex}
+.sch-ico.ok{color:#1a6636}
+.sch-ico.skip{color:var(--text-muted)}
+.sch-ico.err{color:var(--error)}
+.sch-empty{display:block;padding:10px 8px;font-size:11px;color:var(--text-muted)}
+
+/* 頻道勾選 */
+.sch-chrow{display:flex;align-items:center;gap:9px;padding:6px 8px;border-radius:7px;cursor:pointer;font-size:11.5px;color:var(--text);transition:background .15s}
+.sch-chrow:hover{background:var(--surface-card)}
+.sch-chrow input{accent-color:var(--accent);cursor:pointer;flex-shrink:0;width:14px;height:14px;margin:0}
+.sch-chrow img{width:19px;height:19px;border-radius:50%;object-fit:cover;flex-shrink:0;background:var(--hairline-soft)}
+.sch-chrow .sc-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+@media (prefers-reduced-motion: reduce){
+  .sch-hero,.sch-hero::before,.sch-chev,.sch-step button,.sch-chrow,.sch-time input[type="time"],
+  .s-switch-track,.s-switch-track::after{transition:none}
+  .sch-hero.running .sch-dot{animation:none}
+}
 /* Segmented control */
 .seg-ctrl{display:inline-flex;background:var(--surface2);border:1px solid var(--border);border-radius:8px;padding:3px;gap:3px}
 .seg-btn{padding:6px 14px;border:none;border-radius:6px;font-size:12px;font-weight:600;cursor:pointer;background:transparent;color:var(--text-muted);transition:all .15s;font-family:inherit}
@@ -575,7 +756,7 @@ body.hl-mode #detail-body mark:hover{background:#fbbf2480;outline:2px solid #fbb
 /* ── Settings fields ── */
 .s-field{margin-bottom:12px}
 .s-field label{display:block;font-size:11px;font-weight:600;color:var(--text-dim);margin-bottom:6px}
-.s-field input[type="number"],.s-field input[type="text"],.s-field input[type="password"],.s-field select{width:100%;padding:8px 12px;background:var(--surface-card,#f6f6f3);border:1px solid var(--border);border-radius:8px;color:var(--text);font-family:inherit;font-size:13px;outline:none;transition:border-color 150ms,box-shadow 150ms}
+.s-field input[type="number"],.s-field input[type="text"],.s-field input[type="password"],.s-field input[type="time"],.s-field select{width:100%;padding:8px 12px;background:var(--surface-card,#f6f6f3);border:1px solid var(--border);border-radius:8px;color:var(--text);font-family:inherit;font-size:13px;outline:none;transition:border-color 150ms,box-shadow 150ms}
 .s-field input:focus,.s-field select:focus{border-color:var(--primary,#e60023);box-shadow:0 0 0 3px rgba(230,0,35,.1)}
 .s-field select{cursor:pointer}
 .s-hint{font-size:11px;color:var(--text-muted);margin-top:5px;line-height:1.55}
@@ -660,6 +841,118 @@ body.hl-mode #detail-body mark:hover{background:#fbbf2480;outline:2px solid #fbb
 
 /* ── Settings gear button ── */
 #settings-btn:hover{color:var(--text)}
+
+/* ══════════════════════════════════════════════════════════════════
+   暗色主題 —— 由 <html data-theme="dark"> 驅動（theme.js，與 /app 共用偏好）
+   刻意只用「新增覆寫」的方式：上面所有既有規則一行都沒動，
+   所以亮色模式跟以前完全一樣，暗色出問題也只會影響暗色。
+   ══════════════════════════════════════════════════════════════════ */
+:root[data-theme="dark"]{
+  --primary:#ff4d63; --primary-pressed:#e63950;
+  --ink:#f2efe9; --ink-soft:#e6e1d9; --body:#ddd8d0; --charcoal:#e6e1d9;
+  --mute:#a09a90; --ash:#7f7a70; --stone:#3a352f;
+  --on-secondary:#f2efe9; --secondary-bg:#2a2621; --secondary-pressed:#37322c;
+  --canvas:#17150f; --surface-soft:#17150f; --surface-card:#1f1c17;
+  --surface-elevated:#221f19; --on-dark:#ffffff; --surface-dark:#0e0d0a;
+  --focus-outer:#7d92ff; --accent-purple:#c98ad2; --error:#ff6b6b; --success-pale:#1e3b2a;
+
+  --bg:#17150f; --surface:#1f1c17; --surface2:#262119; --border:#38322a;
+  --accent:#ff4d63; --accent-dim:rgba(255,77,99,.14);
+  --text:#f2efe9; --text-dim:#b0a99e; --text-muted:#9a9287;   /* AA: 次要文字在 --surface 上需 >=4.5 */
+  --green:#5cd48a; --yellow:#f0b64a; --red:#ff6b6b; --blue:#7d92ff;
+  --read-bg:#1a2119; --unread-bg:#1f1c17;
+}
+
+/* 上面用 var() 的地方會自動跟著換，以下是少數硬編淺色的規則 */
+:root[data-theme="dark"] #nav{background:var(--surface);border-bottom-color:var(--border)}
+:root[data-theme="dark"] .source-card{background:var(--surface);border-color:var(--border)}
+:root[data-theme="dark"] .source-card:hover,
+:root[data-theme="dark"] .source-card.expanded{border-color:#4a423a}
+:root[data-theme="dark"] .source-card:hover{box-shadow:0 4px 16px rgba(0,0,0,.5)}
+:root[data-theme="dark"] .notes-card:hover{box-shadow:0 6px 20px rgba(0,0,0,.5)}
+:root[data-theme="dark"] #batch-bar{box-shadow:0 4px 20px rgba(0,0,0,.6)}
+:root[data-theme="dark"] #drawer-header,
+:root[data-theme="dark"] #note-edit-ta,
+:root[data-theme="dark"] .lang-pill,
+:root[data-theme="dark"] .radio-item,
+:root[data-theme="dark"] .s-switch-track::after{background:var(--surface)}
+:root[data-theme="dark"] .prompt-box,
+:root[data-theme="dark"] .prompt-mode-btn,
+:root[data-theme="dark"] .prompt-preview code,
+:root[data-theme="dark"] .prompt-preview pre,
+:root[data-theme="dark"] .radio-item:hover{background:var(--surface2)}
+:root[data-theme="dark"] .lang-pill:hover,
+:root[data-theme="dark"] .prompt-box.previewing:hover,
+:root[data-theme="dark"] .radio-item:hover{border-color:#4a423a}
+:root[data-theme="dark"] #whisper-cancel-btn,
+:root[data-theme="dark"] .s-btn-secondary,
+:root[data-theme="dark"] .sort-select{background:var(--secondary-bg);color:var(--text)}
+:root[data-theme="dark"] .s-btn-secondary:hover{background:var(--secondary-pressed)}
+:root[data-theme="dark"] .ep-row.read{background:var(--read-bg)}
+:root[data-theme="dark"] #add-ch-results::-webkit-scrollbar-thumb,
+:root[data-theme="dark"] #detail-body::-webkit-scrollbar-thumb,
+:root[data-theme="dark"] #jobs-list::-webkit-scrollbar-thumb{background:var(--border)}
+
+/* 狀態色：淺色系的粉彩底在暗色下會刺眼，改成深底 + 亮字 */
+:root[data-theme="dark"] .badge-note,
+:root[data-theme="dark"] .jt-auto,
+:root[data-theme="dark"] .s-status.ok,
+:root[data-theme="dark"] .key-status.saved,
+:root[data-theme="dark"] .key-badge.saved{background:#1e3b2a;color:#7ee0a4}
+:root[data-theme="dark"] .badge-nonote{background:#3a2f14;color:#f0c76a}
+:root[data-theme="dark"] .key-status.empty{background:#3a2f14;color:#f0c76a;border-color:#5a4820}
+:root[data-theme="dark"] .stat-note,
+:root[data-theme="dark"] .sch-ico.ok,
+:root[data-theme="dark"] .ep-dl-btn.done{color:#7ee0a4}
+:root[data-theme="dark"] .ep-dl-btn.done{border-color:#2f5c40}
+:root[data-theme="dark"] .ep-row.read .ep-title,
+:root[data-theme="dark"] .ep-row.read .read-toggle{color:#8fd6a8}
+:root[data-theme="dark"] .ep-row.read .read-toggle{border-color:#2f5c40}
+:root[data-theme="dark"] .job-bar.done{background:#3aa06a}
+:root[data-theme="dark"] .ep-dl-btn.queued,
+:root[data-theme="dark"] .batch-toggle-btn.active,
+:root[data-theme="dark"] #batch-bar-count,
+:root[data-theme="dark"] .job-pause-btn{color:#9db0ff;border-color:#33406e}
+:root[data-theme="dark"] .job-pause-btn:hover{background:#2a3358}
+:root[data-theme="dark"] #batch-bar{border-color:#33406e}
+:root[data-theme="dark"] #yt-cards.batch-mode .ep-row.batch-selected{outline-color:#33406e}
+:root[data-theme="dark"] .job-resume-btn{border-color:#2f5c40}
+:root[data-theme="dark"] .job-resume-btn:hover{background:#204a33}
+:root[data-theme="dark"] .job-cancel-btn{border-color:#5a4820}
+:root[data-theme="dark"] .job-cancel-btn:hover{background:#3a2f14}
+:root[data-theme="dark"] .job-dismiss-btn:hover,
+:root[data-theme="dark"] .s-status.err{color:#ff8f8f}
+:root[data-theme="dark"] .ep-checkbox{accent-color:#7d92ff}
+:root[data-theme="dark"] body.hl-mode #detail-body mark:hover{outline-color:#f0b64a}
+:root[data-theme="dark"] #detail-body mark{background:#5a4820;color:#f5efe4}
+
+/* 對比修正（暗色下實測未達 WCAG AA 的幾處）*/
+:root[data-theme="dark"] .nav-tab-yt,
+:root[data-theme="dark"] .nav-tab-yt.active,
+:root[data-theme="dark"] .nav-tab-yt:hover{color:var(--accent)!important}
+:root[data-theme="dark"] #notes-badge{color:#2b0a10!important}
+:root[data-theme="dark"] .fab-badge,
+:root[data-theme="dark"] #batch-run-btn,
+:root[data-theme="dark"] #note-save-btn,
+:root[data-theme="dark"] #whisper-confirm-btn,
+:root[data-theme="dark"] #cat-add-row button{color:#2b0a10}
+:root[data-theme="dark"] img.thumb,
+:root[data-theme="dark"] .ep-thumb{filter:brightness(.92)}
+
+/* ── 主題切換 / 模式切換（與 /app 共用同一份主題偏好）── */
+#mode-switch{
+  flex-shrink:0;margin-left:6px;padding:5px 11px;border-radius:999px;
+  border:1px solid var(--border);background:var(--surface);color:var(--text-dim);
+  font-size:11.5px;font-weight:600;text-decoration:none;white-space:nowrap;
+  transition:color .15s,border-color .15s,background .15s;
+}
+#mode-switch:hover{color:var(--accent);border-color:var(--accent);background:var(--accent-dim)}
+#theme-btn{
+  margin-left:4px;background:none;border:none;cursor:pointer;color:var(--text-muted);
+  padding:6px;border-radius:8px;display:flex;align-items:center;flex-shrink:0;
+  transition:color .15s,background .15s;
+}
+#theme-btn:hover{color:var(--text);background:var(--surface2)}
 </style>
 </head>
 <body>
@@ -681,6 +974,10 @@ body.hl-mode #detail-body mark:hover{background:#fbbf2480;outline:2px solid #fbb
     <span class="fab-badge" id="jobs-fab-badge"></span>
   </div>
   <div id="provider-pill" title="筆記生成模型">claude</div>
+  <a id="mode-switch" href="app" title="切換到簡潔模式（手機／閱讀用）">簡潔模式</a>
+  <button id="theme-btn" class="nav-icon-btn" title="主題">
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></svg>
+  </button>
   <button id="settings-btn" title="設定" style="margin-left:4px;background:none;border:none;cursor:pointer;color:var(--text-muted);padding:6px;border-radius:8px;display:flex;align-items:center;transition:color .15s;flex-shrink:0">
     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
       <circle cx="12" cy="12" r="3"/>
@@ -1233,6 +1530,137 @@ body.hl-mode #detail-body mark:hover{background:#fbbf2480;outline:2px solid #fbb
 
       </div>
 
+      <!-- Schedule pane -->
+      <div class="s-pane" id="pane-schedule">
+
+        <div class="sch-hero" id="d-schedHero">
+          <div class="sch-hero-main">
+            <div class="sch-hero-kicker">每天</div>
+            <div class="sch-time">
+              <select id="d-schedHour" aria-label="執行時間 — 小時"></select>
+              <span class="sch-colon">:</span>
+              <select id="d-schedMinute" aria-label="執行時間 — 分鐘"></select>
+              <svg class="sch-time-caret" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+            </div>
+            <div class="sch-hero-sub"><span class="sch-dot"></span><span id="d-schedNext">已停用</span></div>
+          </div>
+          <label class="s-switch" title="啟用夜間自動生成筆記">
+            <span class="sr-only">啟用夜間自動生成筆記</span>
+            <input type="checkbox" id="d-schedEnabled"><span class="s-switch-track"></span>
+          </label>
+        </div>
+
+        <div class="sch-specs">
+
+          <div class="sch-row">
+            <div class="sch-row-k"><label for="d-schedPerChannel">每個頻道檢查最新</label></div>
+            <div class="sch-row-v">
+              <div class="sch-step">
+                <button type="button" data-step="-1" data-target="d-schedPerChannel" aria-label="減少">
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                </button>
+                <input type="number" id="d-schedPerChannel" min="1" max="20" value="3">
+                <button type="button" data-step="1" data-target="d-schedPerChannel" aria-label="增加">
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                </button>
+              </div>
+              <span class="sch-unit">支</span>
+            </div>
+          </div>
+
+          <div class="sch-row">
+            <div class="sch-row-k"><label for="d-schedMaxNotes">單次最多產出</label></div>
+            <div class="sch-row-v">
+              <div class="sch-step">
+                <button type="button" data-step="-1" data-target="d-schedMaxNotes" aria-label="減少">
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                </button>
+                <input type="number" id="d-schedMaxNotes" min="1" max="50" value="10">
+                <button type="button" data-step="1" data-target="d-schedMaxNotes" aria-label="增加">
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                </button>
+              </div>
+              <span class="sch-unit">篇</span>
+            </div>
+          </div>
+
+          <div class="sch-row">
+            <div class="sch-row-k"><label for="d-schedCatchUp">錯過時補跑視窗</label></div>
+            <div class="sch-row-v">
+              <div class="sch-step">
+                <button type="button" data-step="-1" data-target="d-schedCatchUp" aria-label="減少">
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                </button>
+                <input type="number" id="d-schedCatchUp" min="0" max="23" value="6">
+                <button type="button" data-step="1" data-target="d-schedCatchUp" aria-label="增加">
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                </button>
+              </div>
+              <span class="sch-unit">時</span>
+            </div>
+          </div>
+
+          <div class="sch-row">
+            <div class="sch-row-k">沒有字幕時</div>
+            <div class="sch-row-v">
+              <div class="seg-ctrl seg-sm" id="seg-schedWhisper">
+                <button class="seg-btn active" data-value="skip">跳過</button>
+                <button class="seg-btn" data-value="auto">跑 Whisper</button>
+              </div>
+            </div>
+          </div>
+
+          <details class="sch-exp" id="d-schedChDetails">
+            <summary>
+              <span class="sch-row-k">指定頻道</span>
+              <span class="sch-row-v">
+                <span class="sch-badge" id="d-schedChBadge">全部</span>
+                <svg class="sch-chev" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+              </span>
+            </summary>
+            <div class="sch-exp-body">
+              <div class="btn-row" style="margin:2px 0 8px">
+                <button class="s-btn s-btn-secondary s-btn-sm" id="d-schedChAll" type="button">全選</button>
+                <button class="s-btn s-btn-secondary s-btn-sm" id="d-schedChNone" type="button">全不選</button>
+              </div>
+              <div class="sch-list" id="d-schedChList"><span class="sch-empty">載入中…</span></div>
+              <div class="sch-foot">全部勾選＝之後新增的頻道也會自動納入。</div>
+            </div>
+          </details>
+
+          <div class="sch-row">
+            <div class="sch-row-k"><label for="d-schedNotify">完成後 Telegram 通知</label></div>
+            <div class="sch-row-v">
+              <label class="s-switch s-switch-sm">
+                <span class="sr-only">完成後發 Telegram 摘要</span>
+                <input type="checkbox" id="d-schedNotify"><span class="s-switch-track"></span>
+              </label>
+            </div>
+          </div>
+
+        </div>
+
+        <div class="sch-foot" id="d-schedFoot">只掃「已啟用」的頻道，這幾支裡沒有筆記的才會排進去。Mac 在排定時間睡著的話，醒來只要還在補跑視窗內就補跑一次。</div>
+
+        <div class="sch-h">
+          <span class="sch-h-t">待生成</span>
+          <span class="sch-h-m" id="d-schedPreviewMeta">—</span>
+        </div>
+        <div class="sch-list" id="d-schedPreview"><span class="sch-empty">載入中…</span></div>
+        <div class="btn-row">
+          <button class="s-btn s-btn-secondary" id="d-schedPreviewBtn">重新預覽</button>
+          <button class="s-btn s-btn-primary" id="d-schedRunBtn">立即執行一次</button>
+        </div>
+        <div class="s-status" id="d-schedStatusMsg"></div>
+
+        <div class="sch-h">
+          <span class="sch-h-t">上次執行</span>
+          <span class="sch-h-m" id="d-schedLastMeta"></span>
+        </div>
+        <div class="sch-list" id="d-schedLast"><span class="sch-empty">尚未執行過</span></div>
+
+      </div>
+
       <!-- Prompt pane -->
       <div class="s-pane" id="pane-prompt">
 
@@ -1283,6 +1711,10 @@ body.hl-mode #detail-body mark:hover{background:#fbbf2480;outline:2px solid #fbb
       <button class="s-nav-item" data-pane="notification">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
         通知
+      </button>
+      <button class="s-nav-item" data-pane="schedule">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></svg>
+        排程
       </button>
       <button class="s-nav-item" data-pane="prompt">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
@@ -3214,13 +3646,30 @@ function _mdToHtml(markdown){
     return `\x00MARK${marks.length-1}\x00`;
   });
   const clean=withPlaceholders
-    .replace(/!\[\[([^\]]+)\]\]/g,'**[嵌入: $1]**')
+    // vault embeds can't be served over HTTP; leave a quiet marker where the
+    // screenshot sits rather than a bold filename
+    .replace(/!\[\[([^\]]+)\]\]/g,(_,name)=>{
+      const shot=/_shot_(\d+)_/.exec(name);
+      return `<span class="embed-tag">截圖${shot?' '+Number(shot[1]):''}</span>`;
+    })
     .replace(/\[\[([^\]|]+)\|([^\]]+)\]\]/g,'[$2](#)')
     .replace(/\[\[([^\]]+)\]\]/g,'$1');
   const html=marked.parse(clean)
     .replace(/\x00MARK(\d+)\x00/g,(_,i)=>`<mark>${marks[+i]}</mark>`)
     // fallback: maxresdefault → mqdefault for YT thumbnails in note body
-    .replace(/(<img\s[^>]*src="[^"]*youtube\.com\/vi\/[^"]*\/)maxresdefault(\.jpg")/g,'$1mqdefault$2');
+    .replace(/(<img\s[^>]*src="[^"]*youtube\.com\/vi\/[^"]*\/)maxresdefault(\.jpg")/g,'$1mqdefault$2')
+    // give tables their own scroll box so a wide 數據速查 can't widen the column
+    .replace(/<table>/g,'<div class="tw"><table>')
+    .replace(/<\/table>/g,'</table></div>')
+    // older notes write chapter timestamps as bare `[00:28]` with no URL;
+    // give them the same chip as the linked ones
+    .replace(/(<h3[^>]*>[^<]*?)\[(\d{1,2}:\d{2}(?::\d{2})?)\]/g,'$1<span class="ts-tag">$2</span>')
+    // Obsidian callouts: strip the `[!type]` marker and promote its title
+    .replace(/<blockquote>\s*<p>\s*\[!(\w+)\]\s*([^\n<]*)\n?/gi,(_,kind,title)=>
+      `<blockquote class="cal cal-${kind.toLowerCase()}">${title.trim()?`<p class="cal-t">${title.trim()}</p>`:''}<p>`)
+    // lift the TL;DR section out so it reads as a summary, not as section #1
+    .replace(/(<h2[^>]*>\s*TL;DR\s*<\/h2>)([\s\S]*?)(?=<h2|$)/i,
+      (_,head,body)=>`<section class="tldr-block">${head}${body}</section>`);
   return `<div class="nwrap"><div class="md">${html}</div></div>`;
 }
 
@@ -3271,21 +3720,19 @@ function renderFromParsed(n){
     html+=`</div>`;
   }
   if(n.key_insights?.length){
-    html+=`<div class="md" style="font-size:14px;font-weight:700;margin:20px 0 8px;padding-bottom:4px;border-bottom:1px solid var(--border)">關鍵洞見</div>`;
+    html+=`<div class="nsec-h">關鍵洞見</div>`;
     html+=n.key_insights.map(i=>`<div class="insight-item">${h(i)}</div>`).join('');
   }
   if(n.data_table?.length){
-    html+=`<div class="md" style="font-size:14px;font-weight:700;margin:20px 0 8px;padding-bottom:4px;border-bottom:1px solid var(--border)">關鍵數據速查</div>`;
-    html+=`<table style="width:100%;border-collapse:collapse;font-size:13px"><thead><tr>
-      <th style="background:var(--surface2);padding:6px 10px;border:1px solid var(--border)">指標</th>
-      <th style="background:var(--surface2);padding:6px 10px;border:1px solid var(--border)">數值</th>
-      <th style="background:var(--surface2);padding:6px 10px;border:1px solid var(--border)">備註</th>
+    html+=`<div class="nsec-h">關鍵數據速查</div>`;
+    html+=`<div class="md"><div class="tw"><table><thead><tr>
+      <th>指標</th><th>數值</th><th>備註</th>
     </tr></thead><tbody>`;
     for(const r of n.data_table)
-      html+=`<tr><td style="padding:6px 10px;border:1px solid var(--border)">${h(r['指標']||'')}</td>
-        <td style="padding:6px 10px;border:1px solid var(--border)">${h(r['數值']||'')}</td>
-        <td style="padding:6px 10px;border:1px solid var(--border)">${h(r['備註']||'')}</td></tr>`;
-    html+=`</tbody></table>`;
+      html+=`<tr><td>${h(r['指標']||'')}</td>
+        <td>${h(r['數值']||'')}</td>
+        <td>${h(r['備註']||'')}</td></tr>`;
+    html+=`</tbody></table></div></div>`;
   }
   html+=`</div>`;
   $('detail-body').innerHTML=html;
@@ -4373,6 +4820,9 @@ init();
     if(e.key==='Escape' && drawer.classList.contains('open')) closeSettings();
   });
 
+  // 主題切換：與 /app 共用 localStorage 的 alphanote.theme（亮 → 暗 → 跟隨系統）
+  if (window.AlphaTheme) AlphaTheme.bindButton(document.getElementById('theme-btn'));
+
   function openSettings(){
     drawer.classList.add('open');
     overlay.classList.add('open');
@@ -4392,6 +4842,19 @@ init();
       document.getElementById('pane-'+btn.dataset.pane).classList.add('active');
     });
   });
+
+  // ── 深連結 #settings/<pane> ──
+  // 統一版 UI 的「調整排程設定」以前只是 href="console"，會停在控制台首頁、
+  // 抽屜關著，使用者還要自己找 ⚙ 再點排程。有了這段就能直接開到指定分頁。
+  function applySettingsHash(){
+    const m = /^#settings(?:\/([a-z-]+))?$/.exec(location.hash || '');
+    if(!m) return;
+    openSettings();
+    const btn = m[1] && document.querySelector(`.s-nav-item[data-pane="${m[1]}"]`);
+    if(btn) btn.click();   // 沿用既有的分頁切換邏輯
+  }
+  window.addEventListener('hashchange', applySettingsHash);
+  applySettingsHash();
 
   // ── Auto-save toast ──
   let _toastTimer=null;
@@ -4745,6 +5208,16 @@ init();
         if(cfg.telegram_chat_id){document.getElementById('d-tgChatId').value=cfg.telegram_chat_id;_loadedTgChatId=cfg.telegram_chat_id;}
       }
     }catch(_){}
+    try{
+      const r=await fetch(`${SERVER}/api/settings/schedule`,{signal:AbortSignal.timeout(2000)});
+      if(r.ok){
+        const cfg=await r.json();
+        renderSchedule(cfg);
+        if(cfg.running)startSchedPoll();
+      }
+    }catch(_){}
+    loadSchedChannels();
+    loadSchedPreview();
     await loadPromptInDrawer();
   }
   document.getElementById('d-tgTokenToggle').addEventListener('click',()=>{
@@ -4776,6 +5249,238 @@ init();
     }catch(e){showStatus('d-tgStatusMsg','❌ '+e.message,false);}
     finally{btn.classList.remove('loading');btn.textContent='測試通知';}
   });
+  // ── 夜間自動生成筆記排程 ──
+  const SCH_ICO={
+    ok:'<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>',
+    skip:'<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><line x1="8" y1="12" x2="16" y2="12"/></svg>',
+    err:'<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>',
+  };
+  const SCH_FOOT_BASE='只掃「已啟用」的頻道，這幾支裡沒有筆記的才會排進去。Mac 在排定時間睡著的話，醒來只要還在補跑視窗內就補跑一次。';
+
+  function _schedFmtTs(ts){
+    if(!ts)return '';
+    const d=new Date(ts*1000);
+    return `${d.getMonth()+1}/${d.getDate()} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`;
+  }
+  function _schedRelTs(ts){
+    if(!ts)return '';
+    const d=new Date(ts*1000), n=new Date();
+    const diff=Math.round((new Date(d.getFullYear(),d.getMonth(),d.getDate())
+                          -new Date(n.getFullYear(),n.getMonth(),n.getDate()))/86400000);
+    // 時間已經用大字顯示了，副標只補日期
+    return diff===0?'今天':diff===1?'明天':`${d.getMonth()+1}/${d.getDate()}`;
+  }
+  function initSchedTimeSelects(){
+    const hs=document.getElementById('d-schedHour'), ms=document.getElementById('d-schedMinute');
+    if(hs.options.length)return;
+    for(let i=0;i<24;i++)hs.add(new Option(String(i).padStart(2,'0'), String(i)));
+    for(let i=0;i<60;i+=5)ms.add(new Option(String(i).padStart(2,'0'), String(i)));
+  }
+  function setSchedTime(hour,minute){
+    initSchedTimeSelects();
+    const hs=document.getElementById('d-schedHour'), ms=document.getElementById('d-schedMinute');
+    // 設定檔被手動改成非 5 的倍數時，把該值補進選項，否則 select 會顯示錯的分鐘
+    if(!Array.from(ms.options).some(o=>Number(o.value)===minute)){
+      const at=Array.from(ms.options).findIndex(o=>Number(o.value)>minute);
+      ms.add(new Option(String(minute).padStart(2,'0'), String(minute)), at<0?null:ms.options[at]);
+    }
+    hs.value=String(hour); ms.value=String(minute);
+  }
+  function syncSchedSteppers(){
+    document.querySelectorAll('#pane-schedule .sch-step').forEach(st=>{
+      const input=st.querySelector('input');
+      const v=Number(input.value), min=Number(input.min), max=Number(input.max);
+      st.querySelector('[data-step="-1"]').disabled=v<=min;
+      st.querySelector('[data-step="1"]').disabled =v>=max;
+    });
+  }
+  function renderSchedule(cfg){
+    document.getElementById('d-schedEnabled').checked=!!cfg.enabled;
+    document.getElementById('d-schedNotify').checked=!!cfg.notify;
+    setSchedTime(cfg.hour, cfg.minute);
+    document.getElementById('d-schedPerChannel').value=cfg.per_channel_limit;
+    document.getElementById('d-schedMaxNotes').value=cfg.max_notes_per_run;
+    document.getElementById('d-schedCatchUp').value=cfg.catch_up_hours;
+    setSegValue('seg-schedWhisper', cfg.whisper_policy||'skip');
+    syncSchedSteppers();
+
+    const hero=document.getElementById('d-schedHero');
+    hero.classList.toggle('on', !!cfg.enabled);
+    hero.classList.toggle('running', !!cfg.running);
+
+    const sub=document.getElementById('d-schedNext');
+    if(cfg.running)        sub.textContent='正在執行中';
+    else if(!cfg.enabled)  sub.textContent='已停用';
+    else if(cfg.next_run_at*1000<=Date.now()) sub.textContent='補跑視窗內，等待執行';
+    else                   sub.textContent='下次 '+_schedRelTs(cfg.next_run_at);
+
+    document.getElementById('d-schedFoot').textContent = cfg.whisper_policy==='auto'
+      ? SCH_FOOT_BASE+' 這台機器沒有 NVIDIA GPU，Whisper 跑長影片會非常久。'
+      : SCH_FOOT_BASE;
+
+    renderSchedLast(cfg.last_run);
+  }
+  function schedItem(kind, channel, title, reason){
+    return `<div class="sch-item"><span class="sch-ico ${kind}">${SCH_ICO[kind]}</span>`+
+           `<span class="sch-item-ch">${h(channel)}</span>`+
+           `<span class="sch-item-t">${h(title)}</span>`+
+           (reason?`<span class="sch-item-r">${h(reason)}</span>`:'')+`</div>`;
+  }
+  function renderSchedLast(run){
+    const el=document.getElementById('d-schedLast');
+    const meta=document.getElementById('d-schedLastMeta');
+    if(!run||!Object.keys(run).length){
+      el.innerHTML='<span class="sch-empty">尚未執行過</span>';
+      meta.textContent='';
+      return;
+    }
+    const g=run.generated||[], sk=run.skipped||[], f=run.failed||[];
+    meta.textContent=`${_schedFmtTs(run.started_at)} · ${run.trigger==='manual'?'手動':'排程'} · ${g.length} 篇`;
+    const rows=[
+      ...g.map(i=>schedItem('ok',   i.channel, i.title, '')),
+      ...sk.map(i=>schedItem('skip',i.channel, i.title, i.reason)),
+      ...f.map(i=>schedItem('err',  i.channel, i.title, i.reason)),
+    ];
+    if(run.error)rows.push(schedItem('err','', run.error, ''));
+    el.innerHTML=rows.length?rows.join(''):'<span class="sch-empty">這次沒有需要生成的影片</span>';
+  }
+  async function saveSchedule(patch){
+    try{
+      const r=await fetch(`${SERVER}/api/settings/schedule`,{
+        method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(patch),
+      });
+      if(!r.ok)throw new Error(`HTTP ${r.status}`);
+      renderSchedule(await r.json());
+      showAutoSaveToast();
+    }catch(e){showStatus('d-schedStatusMsg','儲存失敗：'+e.message,false);}
+  }
+  async function loadSchedPreview(){
+    const el=document.getElementById('d-schedPreview');
+    const meta=document.getElementById('d-schedPreviewMeta');
+    if(!el)return;
+    el.innerHTML='<span class="sch-empty">計算中…</span>';
+    meta.textContent='';
+    try{
+      const r=await fetch(`${SERVER}/api/settings/schedule/preview`,{signal:AbortSignal.timeout(20000)});
+      if(!r.ok)throw new Error(`HTTP ${r.status}`);
+      const d=await r.json();
+      meta.textContent=`${d.count} 支`;
+      el.innerHTML=d.count
+        ? d.candidates.map(c=>
+            `<div class="sch-item"><span class="sch-item-ch">${h(c.channel)}</span>`+
+            `<span class="sch-item-t">${h(c.title)}</span>`+
+            `<span class="sch-item-r">${h((c.upload_date||'').slice(5))}</span></div>`).join('')
+        : '<span class="sch-empty">目前沒有待生成的影片</span>';
+    }catch(e){
+      meta.textContent='';
+      el.innerHTML=`<span class="sch-empty">預覽失敗：${h(e.message)}</span>`;
+    }
+  }
+  let _schedPoll=null;
+  function startSchedPoll(){
+    if(_schedPoll)clearInterval(_schedPoll);
+    _schedPoll=setInterval(async()=>{
+      try{
+        const r=await fetch(`${SERVER}/api/settings/schedule`,{signal:AbortSignal.timeout(3000)});
+        if(!r.ok)return;
+        const cfg=await r.json();
+        renderSchedule(cfg);
+        if(!cfg.running){clearInterval(_schedPoll);_schedPoll=null;loadSchedPreview();}
+      }catch(_){}
+    },5000);
+  }
+  // stepper：小整數用 ±1 直接調
+  document.getElementById('pane-schedule').addEventListener('click',e=>{
+    const btn=e.target.closest('.sch-step button[data-step]');
+    if(!btn)return;
+    const input=document.getElementById(btn.dataset.target);
+    if(!input)return;
+    const min=Number(input.min), max=Number(input.max);
+    const next=Math.min(max,Math.max(min,(Number(input.value)||min)+Number(btn.dataset.step)));
+    if(next===Number(input.value))return;
+    input.value=next;
+    syncSchedSteppers();
+    input.dispatchEvent(new Event('change',{bubbles:true}));
+  });
+  document.getElementById('d-schedEnabled').addEventListener('change',e=>saveSchedule({enabled:e.target.checked}));
+  document.getElementById('d-schedNotify').addEventListener('change',e=>saveSchedule({notify:e.target.checked}));
+  function saveSchedTime(){
+    saveSchedule({
+      hour:   Number(document.getElementById('d-schedHour').value)||0,
+      minute: Number(document.getElementById('d-schedMinute').value)||0,
+    });
+  }
+  document.getElementById('d-schedHour').addEventListener('change',saveSchedTime);
+  document.getElementById('d-schedMinute').addEventListener('change',saveSchedTime);
+  document.getElementById('d-schedPerChannel').addEventListener('change',e=>saveSchedule({per_channel_limit:Number(e.target.value)||3}));
+  document.getElementById('d-schedMaxNotes').addEventListener('change',e=>saveSchedule({max_notes_per_run:Number(e.target.value)||10}));
+  document.getElementById('d-schedCatchUp').addEventListener('change',e=>saveSchedule({catch_up_hours:Number(e.target.value)||0}));
+  initSegCtrl('seg-schedWhisper', v=>saveSchedule({whisper_policy:v}));
+
+  // 指定頻道（收合）
+  async function loadSchedChannels(){
+    const list=document.getElementById('d-schedChList');
+    if(!list)return;
+    try{
+      const r=await fetch(`${SERVER}/api/settings/schedule/channels`,{signal:AbortSignal.timeout(5000)});
+      if(!r.ok)throw new Error(`HTTP ${r.status}`);
+      const d=await r.json();
+      if(!d.channels.length){list.innerHTML='<span class="sch-empty">沒有已啟用的頻道</span>';updateSchedChBadge();return;}
+      list.innerHTML=d.channels.map(c=>
+        `<label class="sch-chrow"><input type="checkbox" data-handle="${h(c.handle)}"${c.selected?' checked':''}>`+
+        `<img alt=""><span class="sc-name">${h(c.name)}</span></label>`
+      ).join('');
+      list.querySelectorAll('.sch-chrow').forEach((row,i)=>{
+        const c=d.channels[i];
+        setImgSrc(row.querySelector('img'), ytImg(c.avatar), avatarPlaceholder(c.name));
+        row.querySelector('input').addEventListener('change',saveSchedChannels);
+      });
+      updateSchedChBadge();
+    }catch(e){list.innerHTML=`<span class="sch-empty">載入失敗：${h(e.message)}</span>`;}
+  }
+  function schedChBoxes(){
+    return Array.from(document.querySelectorAll('#d-schedChList input[type=checkbox]'));
+  }
+  function updateSchedChBadge(){
+    const boxes=schedChBoxes();
+    const badge=document.getElementById('d-schedChBadge');
+    if(!badge)return;
+    const on=boxes.filter(b=>b.checked).length;
+    if(!boxes.length)          badge.textContent='—';
+    else if(on===boxes.length) badge.textContent='全部';
+    else if(on===0)            badge.textContent='未選';
+    else                       badge.textContent=`${on} / ${boxes.length}`;
+    badge.classList.toggle('warn', boxes.length>0 && on===0);
+  }
+  async function saveSchedChannels(){
+    const boxes=schedChBoxes();
+    const picked=boxes.filter(b=>b.checked).map(b=>b.dataset.handle);
+    updateSchedChBadge();
+    // 全勾 = 回到「全部」，之後新增的頻道自動納入
+    const all=boxes.length>0 && picked.length===boxes.length;
+    await saveSchedule(all?{channels_all:true,channels:[]}:{channels_all:false,channels:picked});
+    if(!all && !picked.length)showStatus('d-schedStatusMsg','沒有勾選任何頻道，排程不會產生筆記',false);
+    loadSchedPreview();
+  }
+  document.getElementById('d-schedChAll').addEventListener('click',()=>{
+    schedChBoxes().forEach(b=>b.checked=true);saveSchedChannels();
+  });
+  document.getElementById('d-schedChNone').addEventListener('click',()=>{
+    schedChBoxes().forEach(b=>b.checked=false);saveSchedChannels();
+  });
+  document.getElementById('d-schedPreviewBtn').addEventListener('click',loadSchedPreview);
+  document.getElementById('d-schedRunBtn').addEventListener('click',async()=>{
+    const btn=document.getElementById('d-schedRunBtn');
+    btn.classList.add('loading');btn.textContent='啟動中';
+    try{
+      const r=await fetch(`${SERVER}/api/settings/schedule/run-now`,{method:'POST'});
+      if(!r.ok){const m=await r.text().catch(()=>'');throw new Error(m||`HTTP ${r.status}`);}
+      showStatus('d-schedStatusMsg','已開始，進度可在首頁的工作列表看',true);
+      startSchedPoll();
+    }catch(e){showStatus('d-schedStatusMsg',e.message,false);}
+    finally{btn.classList.remove('loading');btn.textContent='立即執行一次';}
+  });
+
   function showStatus(id,msg,ok){
     const el=document.getElementById(id);
     el.textContent=msg;

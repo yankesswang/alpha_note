@@ -131,3 +131,18 @@ def send_note_done(
             "text":       detail,
             "parse_mode": "HTML",
         })
+
+
+def send_text(html: str) -> bool:
+    """發一則純文字通知（HTML parse mode）。沒設定 Telegram 就靜靜回 False。"""
+    cfg = _load()
+    token   = cfg.get("telegram_bot_token", "").strip()
+    chat_id = cfg.get("telegram_chat_id", "").strip()
+    if not token or not chat_id:
+        return False
+    return _tg_post(token, "sendMessage", {
+        "chat_id":    chat_id,
+        "text":       _trunc(html, _MAX_MSG),
+        "parse_mode": "HTML",
+        "disable_web_page_preview": True,
+    })

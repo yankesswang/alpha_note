@@ -32,6 +32,7 @@ OUTPUT_SETTINGS_PATH = SERVER_DATA_DIR / "output_settings.json"
 TRANSCRIPTION_SETTINGS_PATH = SERVER_DATA_DIR / "transcription_settings.json"
 GENERATION_SETTINGS_PATH = SERVER_DATA_DIR / "generation_settings.json"
 NOTIFICATION_SETTINGS_PATH = SERVER_DATA_DIR / "notification_settings.json"
+SCHEDULE_SETTINGS_PATH = SERVER_DATA_DIR / "schedule_settings.json"
 
 SERVER_HOST = os.environ.get("HOST", "0.0.0.0")
 SERVER_PORT = int(os.environ.get("PORT", "7654"))
@@ -39,7 +40,9 @@ YT_REMOTE_LIMIT = os.environ.get("YT_REMOTE_LIMIT", "all")
 YT_DETAIL_LIMIT = os.environ.get("YT_DETAIL_LIMIT", "all")
 YT_DETAIL_BATCH_SIZE = int(os.environ.get("YT_DETAIL_BATCH_SIZE", "10"))
 YT_DETAIL_WORKERS = int(os.environ.get("YT_DETAIL_WORKERS", "5"))
-YT_CACHE_TTL_SECONDS = int(os.environ.get("YT_CACHE_TTL_SECONDS", "86400"))
+YT_CACHE_TTL_SECONDS = int(os.environ.get("YT_CACHE_TTL_SECONDS", "21600"))
+# 背景 refresh worker 的 tick 間隔；每次 tick 只重抓超過 YT_CACHE_TTL_SECONDS 沒更新的頻道。
+YT_REFRESH_INTERVAL_SECONDS = int(os.environ.get("YT_REFRESH_INTERVAL_SECONDS", "3600"))
 YT_AUTO_TRANSCRIPT = os.environ.get("YT_AUTO_TRANSCRIPT", "1").strip().lower() not in ("0", "false", "no", "off")
 YT_AUTO_TRANSCRIPT_START_DELAY_SECONDS = int(os.environ.get("YT_AUTO_TRANSCRIPT_START_DELAY_SECONDS", "15"))
 YT_AUTO_TRANSCRIPT_INTERVAL_SECONDS = int(os.environ.get("YT_AUTO_TRANSCRIPT_INTERVAL_SECONDS", "3600"))

@@ -10,6 +10,8 @@ import time
 import urllib.parse
 import urllib.request
 import uuid
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
 from pathlib import Path
 
 _IMG_CACHE_DIR = Path(__file__).parent / "data" / "img_cache"
@@ -32,6 +34,14 @@ from cache_store import (
     update_category,
 )
 from note_generation import get_note_provider
+from schedule_store import (
+    due_now,
+    load_schedule_settings,
+    mark_run_finished,
+    mark_run_started,
+    next_run_at,
+    save_schedule_settings,
+)
 from reading_routes import _load_inbox, _save_inbox
 from settings import (
     SERVER_DIR,
@@ -39,6 +49,7 @@ from settings import (
     YT_AUTO_TRANSCRIPT_INTERVAL_SECONDS,
     YT_AUTO_TRANSCRIPT_LIMIT_PER_CHANNEL,
     YT_AUTO_TRANSCRIPT_START_DELAY_SECONDS,
+    YT_CACHE_TTL_SECONDS,
     YT_CHANNEL_CFG,
     YT_DATA_DIR,
     YT_REMOTE_LIMIT,
@@ -510,6 +521,269 @@ def start_youtube_auto_transcript_worker() -> None:
     threading.Thread(target=_loop, daemon=True).start()
 
 
+# ── 夜間自動生成筆記 ─────────────────────────────────────────────────────────
+
+_yt_nightly_lock = threading.Lock()
+_yt_nightly_worker_started = False
+_yt_nightly_running = False
+
+
+def _yt_nightly_channels(cfg: dict | None = None) -> list[dict]:
+    """夜間排程實際會掃的頻道。
+
+    channels_all=True 代表「所有已啟用的頻道」，之後新增的頻道會自動納入。
+    設成 False 時才看 cfg["channels"] 白名單 —— 兩個欄位分開存是為了讓「全不選」
+    （白名單為空、什麼都不跑）不會跟「全選」撞在一起。
+    """
+    cfg = cfg or load_schedule_settings()
+    channels = [ch for ch in _yt_load_channels() if ch.get("enabled", True) and ch.get("handle")]
+    if cfg.get("channels_all", True):
+        return channels
+    allow = set(cfg.get("channels") or [])
+    return [ch for ch in channels if ch["handle"] in allow]
+
+
+def _yt_nightly_refresh(channels: list[dict]) -> None:
+    """跑之前先強制把頻道清單抓新，否則看不到今天剛上的影片。"""
+    def _one(ch: dict) -> None:
+        handle = ch["handle"]
+        try:
+            _fetch_remote_yt_videos(handle, _yt_channel_display_limit(handle))
+        except Exception as e:
+            print(f"[yt-night] refresh {handle} error: {e}")
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        list(pool.map(_one, channels))
+
+
+def _yt_nightly_pick(cfg: dict, channels: list[dict]) -> list[dict]:
+    """每個頻道看最新 per_channel_limit 支，挑出還沒有筆記的，全域再套 max_notes_per_run 上限。"""
+    per_channel = cfg["per_channel_limit"]
+    local_by_id = {v["id"]: v for v in _yt_scan_videos()}
+
+    picked: list[dict] = []
+    for ch in channels:
+        handle = ch["handle"]
+        with _remote_cache_lock:
+            remote = list(_remote_yt_cache.get(handle, []))
+        if not remote:
+            remote, _ = _load_remote_yt_cache_from_db(handle)
+        if not remote:
+            continue
+
+        newest = sorted(remote, key=lambda v: v.get("upload_date", ""), reverse=True)[:per_channel]
+        for video in newest:
+            video_id = video.get("id", "")
+            if not video_id:
+                continue
+            local = local_by_id.get(video_id)
+            if local and local.get("has_note"):
+                continue
+            if _yt_active_job_id(video_id):
+                continue
+            picked.append({
+                "video_id":    video_id,
+                "title":       video.get("title_zh") or video.get("title", ""),
+                "channel":     ch.get("name", handle),
+                "handle":      handle,
+                "upload_date": video.get("upload_date", ""),
+            })
+
+    picked.sort(key=lambda c: c.get("upload_date", ""), reverse=True)
+    return picked[: cfg["max_notes_per_run"]]
+
+
+def _yt_nightly_notify(summary: dict) -> None:
+    from notify import send_text
+
+    generated = summary.get("generated", [])
+    skipped   = summary.get("skipped", [])
+    failed    = summary.get("failed", [])
+    lines = [f"🌙 <b>夜間筆記生成完成</b>（{len(generated)} 篇）"]
+    for item in generated:
+        lines.append(f"✅ {item['channel']}｜{item['title'][:60]}")
+    if skipped:
+        lines.append("")
+        lines.append(f"⏭ 跳過 {len(skipped)} 支：")
+        for item in skipped[:10]:
+            lines.append(f"　{item['title'][:50]}（{item.get('reason', '')}）")
+    if failed:
+        lines.append("")
+        lines.append(f"⚠️ 失敗 {len(failed)} 支：")
+        for item in failed[:10]:
+            lines.append(f"　{item['title'][:50]}（{item.get('reason', '')}）")
+    send_text("\n".join(lines))
+
+
+def run_nightly_notes(trigger: str = "schedule") -> dict:
+    """把所有啟用頻道的新影片跑成筆記。序列執行，避免同時開多個 Claude/Whisper。"""
+    global _yt_nightly_running
+
+    with _yt_nightly_lock:
+        if _yt_nightly_running:
+            return {"ok": False, "error": "已經在執行中"}
+        _yt_nightly_running = True
+
+    cfg = load_schedule_settings()
+    mark_run_started()
+    summary = {
+        "trigger":    trigger,
+        "started_at": time.time(),
+        "candidates": 0,
+        "generated":  [],
+        "skipped":    [],
+        "failed":     [],
+    }
+
+    try:
+        channels = _yt_nightly_channels(cfg)
+        scope = "全部啟用" if cfg.get("channels_all", True) else "指定"
+        print(f"[yt-night] 開始（{trigger}）：{len(channels)} 個頻道（{scope}）")
+        _yt_nightly_refresh(channels)
+
+        candidates = _yt_nightly_pick(cfg, channels)
+        summary["candidates"] = len(candidates)
+        print(f"[yt-night] 挑出 {len(candidates)} 支待生成")
+
+        for cand in candidates:
+            video_id = cand["video_id"]
+            job_id = f"yt-night-{video_id[:8]}-{str(uuid.uuid4())[:4]}"
+            _jobs[job_id] = {
+                "job_id":     job_id,
+                "type":       "yt_nightly_note",
+                "video_id":   video_id,
+                "title":      cand["title"],
+                "status":     "pending",
+                "phase":      "夜間排隊中",
+                "progress":   0,
+                "log":        [],
+                "provider":   get_note_provider(),
+                "started_at": time.time(),
+            }
+            save_job_snapshot(_jobs[job_id])
+
+            _run_yt_note_pipeline(_jobs[job_id], video_id, whisper=cfg["whisper_policy"])
+
+            job = _jobs[job_id]
+            entry = {
+                "video_id": video_id,
+                "title":    job.get("title") or cand["title"],
+                "channel":  cand["channel"],
+                "job_id":   job_id,
+                "reason":   job.get("phase", ""),
+            }
+            status = job.get("status")
+            if status == "done":
+                summary["generated"].append(entry)
+            elif status == "cancelled":
+                summary["skipped"].append(entry)
+            else:
+                summary["failed"].append(entry)
+            print(f"[yt-night] {status}：{entry['channel']}｜{entry['title'][:40]}")
+    except Exception as e:
+        summary["error"] = str(e)
+        print(f"[yt-night] 執行失敗：{e}")
+    finally:
+        summary["finished_at"] = time.time()
+        mark_run_finished(summary)
+        with _yt_nightly_lock:
+            _yt_nightly_running = False
+
+    if cfg.get("notify") and (summary["generated"] or summary["failed"]):
+        try:
+            _yt_nightly_notify(summary)
+        except Exception as e:
+            print(f"[yt-night] 通知失敗：{e}")
+
+    return summary
+
+
+def start_yt_nightly_note_worker() -> None:
+    """每 30 秒檢查一次是否到了排定時間。設定改動最多 30 秒內生效。"""
+    global _yt_nightly_worker_started
+    with _yt_nightly_lock:
+        if _yt_nightly_worker_started:
+            return
+        _yt_nightly_worker_started = True
+
+    def _loop():
+        while True:
+            time.sleep(30)
+            try:
+                cfg = load_schedule_settings()
+                now = datetime.now()
+                if not due_now(cfg, now):
+                    continue
+                print(f"[yt-night] {now:%Y-%m-%d %H:%M} 觸發夜間筆記生成")
+                run_nightly_notes(trigger="schedule")
+            except Exception as e:
+                print(f"[yt-night] loop error: {e}")
+
+    threading.Thread(target=_loop, daemon=True).start()
+    cfg = load_schedule_settings()
+    state = "啟用" if cfg["enabled"] else "停用"
+    print(f"[yt-night] 排程 worker started（目前{state}，{cfg['hour']:02d}:{cfg['minute']:02d}）")
+
+
+def _schedule_payload(cfg: dict) -> dict:
+    return {
+        **cfg,
+        "next_run_at": next_run_at(cfg),
+        "running":     _yt_nightly_running,
+    }
+
+
+@router.get("/api/settings/schedule")
+def yt_get_schedule():
+    return _schedule_payload(load_schedule_settings())
+
+
+@router.post("/api/settings/schedule")
+def yt_save_schedule(body: dict):
+    allowed = ("enabled", "hour", "minute", "per_channel_limit",
+               "max_notes_per_run", "whisper_policy", "notify", "catch_up_hours",
+               "channels", "channels_all")
+    patch = {k: v for k, v in body.items() if k in allowed}
+    return _schedule_payload(save_schedule_settings(patch))
+
+
+@router.get("/api/settings/schedule/preview")
+def yt_preview_schedule():
+    """用現有快取預覽「現在跑的話會產生哪幾篇」，不會重抓頻道也不會產生筆記。"""
+    cfg = load_schedule_settings()
+    candidates = _yt_nightly_pick(cfg, _yt_nightly_channels(cfg))
+    return {"count": len(candidates), "candidates": candidates}
+
+
+@router.get("/api/settings/schedule/channels")
+def yt_schedule_channels():
+    """給排程設定的頻道勾選清單（只回勾選需要的欄位，不含影片）。"""
+    cfg = load_schedule_settings()
+    all_selected = cfg.get("channels_all", True)
+    allow = set(cfg.get("channels") or [])
+    channels = [
+        {
+            "handle":   ch["handle"],
+            "name":     ch.get("name", ch["handle"]),
+            "avatar":   ch.get("avatar", ""),
+            "selected": True if all_selected else (ch["handle"] in allow),
+        }
+        for ch in _yt_load_channels()
+        if ch.get("enabled", True) and ch.get("handle")
+    ]
+    return {"channels": channels, "all_selected": all_selected}
+
+
+@router.post("/api/settings/schedule/run-now")
+def yt_run_schedule_now():
+    if _yt_nightly_running:
+        raise HTTPException(409, "夜間生成已經在執行中")
+    threading.Thread(
+        target=run_nightly_notes, kwargs={"trigger": "manual"}, daemon=True
+    ).start()
+    return {"status": "started"}
+
+
 # ── YouTube API routes ───────────────────────────────────────────────────────
 
 @router.get("/api/youtube/channels/{handle}/remote-videos")
@@ -634,7 +908,11 @@ def yt_list_channels():
             if not v.get("upload_date") or not v.get("duration")
         )
         details_ready = (details_ready or bool(meta.get("details_ready"))) and missing_meta_count == 0
-        if remote and missing_meta_count:
+        cache_age = time.time() - float(meta.get("fetched_at") or 0)
+        if remote and missing_meta_count and cache_age > YT_CACHE_TTL_SECONDS:
+            # 只在快取本來就過期時才補抓。像 @TED 這種永遠有幾支填不到 metadata 的
+            # 頻道，否則每次開頁面都會整個頻道（5000+ 支）重抓一次。過期後的重抓
+            # 由背景 refresh worker 負責，這裡只是保險。
             _yt_start_remote_refresh(handle)
 
         # 本地歸屬此頻道的影片
@@ -807,20 +1085,183 @@ def yt_delete_note(video_id: str):
     return {"deleted": str(md_path)}
 
 
+def _run_yt_note_pipeline(job: dict, video_id: str, *, whisper: str = "ask") -> None:
+    """抓逐字稿 → 跑 analyze.py → 寫進 inbox + 發通知。手動觸發與夜間排程共用。
+
+    whisper="ask"  ：沒有 CC 字幕時暫停，等前端按確認才跑 Whisper（手動觸發用）
+    whisper="skip" ：沒有 CC 字幕就放棄（夜間排程用，沒有人可以按確認）
+    whisper="auto" ：沒有 CC 字幕直接跑 Whisper，不等確認
+    """
+    vid_dir = YT_DATA_DIR / video_id
+    analyze_script = YT_SKILL_DIR / "scripts" / "analyze.py"
+
+    job["status"] = "running"
+    job["phase"]  = "準備逐字稿"
+    url = _canonical_yt_url(video_id)
+
+    def log(line):
+        job["log"].append(line)
+
+    try:
+        if not _has_usable_yt_transcript(video_id):
+            # Step 1: try CC subtitles
+            job["phase"] = "抓取 CC 字幕"
+            _run_yt_setup(job, url, video_id)
+
+            if not _has_usable_yt_transcript(video_id):
+                if whisper == "skip":
+                    job["status"] = "cancelled"
+                    job["phase"]  = "已跳過（無 CC 字幕）"
+                    log("沒有 CC 字幕，依排程設定跳過，不自動跑 Whisper")
+                    job["finished_at"] = time.time()
+                    save_job_snapshot(job)
+                    return
+                if whisper == "ask":
+                    # No CC — pause and wait for user to confirm Whisper
+                    event = threading.Event()
+                    job["_whisper_event"]    = event
+                    job["_whisper_confirmed"] = None
+                    job["status"] = "waiting"
+                    job["phase"]  = "awaiting_whisper_confirm"
+                    save_job_snapshot(job)
+
+                    confirmed = event.wait(timeout=600)   # 10 分鐘逾時
+
+                    if not confirmed or not job.get("_whisper_confirmed"):
+                        job["status"] = "cancelled"
+                        job["phase"]  = "已取消（無字幕）"
+                        job["finished_at"] = time.time()
+                        save_job_snapshot(job)
+                        return
+
+                # User confirmed（或 whisper="auto"）— run Whisper
+                job["status"] = "running"
+                _run_yt_whisper(job, url, video_id)
+
+                if not _has_usable_yt_transcript(video_id):
+                    raise RuntimeError("Whisper 轉錄完成但無可用逐字稿")
+
+        provider = get_note_provider()
+        job["provider"] = provider
+        log(f"→ 呼叫 {provider.title()} 分析逐字稿...")
+        job["phase"]    = "分析中"
+        save_job_snapshot(job)
+        proc = subprocess.Popen(
+            ["python3.10", str(analyze_script), video_id],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            bufsize=1,
+            env={**os.environ.copy(), "JOB_ID": job["job_id"], "PYTHONPATH": str(SERVER_DIR)},
+            cwd=str(YT_SKILL_DIR),
+        )
+        job["_proc"] = proc
+        assert proc.stdout is not None
+        for line in proc.stdout:
+            line = line.rstrip()
+            if not line:
+                continue
+            if line.startswith("PROGRESS:"):
+                parts = line.split(":", 2)
+                if len(parts) >= 2:
+                    try:
+                        raw = int(parts[1])
+                        job["progress"] = max(job.get("progress", 0), raw)
+                    except ValueError:
+                        pass
+                    if len(parts) >= 3:
+                        job["phase"] = parts[2]
+            else:
+                log(line)
+        proc.wait()
+
+        if proc.returncode == 0:
+            job["status"]   = "done"
+            job["phase"]    = "完成"
+            job["progress"] = 100
+            note_ptr = vid_dir / "note_path.txt"
+            note_path = ""
+            if note_ptr.exists():
+                note_path = note_ptr.read_text().strip()
+                log(f"筆記：{note_path}")
+            # finalize.sh 的 Step 6 讀不到 vault 時會留下這個 marker：筆記寫好了，
+            # 但待看清單沒進去。以前這種情況一樣標「完成」，錯誤就這樣被吞掉。
+            if (vid_dir / "reading_list_pending.txt").exists():
+                job["phase"] = "完成（清單待補）"
+                log("⚠ 待看清單沒寫進去，條目已排入 pending queue；"
+                    "補寫：python3 transcript-note/scripts/update_reading_list.py --flush")
+            # 取標題
+            title_zh = video_id
+            analysis_path = vid_dir / "analysis.json"
+            if analysis_path.exists():
+                try:
+                    title_zh = json.loads(analysis_path.read_text()).get("title_zh") or video_id
+                except Exception:
+                    pass
+            job["title"] = job.get("title") or title_zh
+            from notify import send_note_done
+            yt_thumbnail = f"https://img.youtube.com/vi/{video_id}/maxresdefault.jpg"
+            send_note_done(title_zh, "yt", analysis_path=analysis_path, image_url=yt_thumbnail)
+            info_path = vid_dir / "info.json"
+            channel = ""
+            pub_date = ""
+            thumbnail = f"https://img.youtube.com/vi/{video_id}/mqdefault.jpg"
+            if info_path.exists():
+                try:
+                    info = json.loads(info_path.read_text())
+                    channel = info.get("channel", "")
+                    pub_date = info.get("upload_date", "")
+                except Exception:
+                    pass
+            inbox_item = {
+                "id":        f"yt:{video_id}",
+                "type":      "yt",
+                "video_id":  video_id,
+                "title":     title_zh,
+                "channel":   channel,
+                "pub_date":     pub_date,
+                "thumbnail":    thumbnail,
+                "note_path":    note_path,
+                "note_created": int(Path(note_path).stat().st_ctime) if note_path and Path(note_path).exists() else 0,
+                "url":          f"https://www.youtube.com/watch?v={video_id}",
+            }
+            items = _load_inbox()
+            if not any(i.get("id") == inbox_item["id"] for i in items):
+                inbox_item["ts"] = time.time()
+                items.insert(0, inbox_item)
+                _save_inbox(items)
+        else:
+            job["status"] = "error"
+            job["phase"]  = "分析失敗"
+    except Exception as e:
+        if job.get("_cancelled") or "__cancelled__" in str(e):
+            pass  # cancel_job() already set status/phase
+        else:
+            job["status"] = "error"
+            job["phase"]  = "失敗"
+            log(f"✗ 例外：{e}")
+
+    job["finished_at"] = time.time()
+    save_job_snapshot(job)
+
+
 @router.post("/api/youtube/videos/{video_id}/analyze")
 async def yt_start_analyze(video_id: str, request: Request):
     """觸發選定 provider 自動分析逐字稿 → 產生 analysis.json + Obsidian 筆記"""
-    vid_dir = YT_DATA_DIR / video_id
-
     analyze_script = YT_SKILL_DIR / "scripts" / "analyze.py"
     if not analyze_script.exists():
         raise HTTPException(500, f"找不到 analyze.py：{analyze_script}")
 
     # 接收前端傳來的 title_zh，避免 fallback 讀 info.json 英文標題
     body_title = ""
+    whisper = "ask"
     try:
         body = await request.json()
-        body_title = body.get("title", "") if isinstance(body, dict) else ""
+        if isinstance(body, dict):
+            body_title = body.get("title", "")
+            # 批次補跑沒有人可以按確認，用 skip/auto 才不會卡在 awaiting_whisper_confirm
+            if body.get("whisper") in ("ask", "skip", "auto"):
+                whisper = body["whisper"]
     except Exception:
         pass
 
@@ -839,143 +1280,10 @@ async def yt_start_analyze(video_id: str, request: Request):
     }
     save_job_snapshot(_jobs[job_id])
 
-    def _run():
-        job = _jobs[job_id]
-        job["status"] = "running"
-        job["phase"]  = "準備逐字稿"
-        url = f"https://www.youtube.com/watch?v={video_id}"
-
-        def log(line):
-            job["log"].append(line)
-
-        try:
-            if not _has_usable_yt_transcript(video_id):
-                # Step 1: try CC subtitles
-                job["phase"] = "抓取 CC 字幕"
-                _run_yt_setup(job, url, video_id)
-
-                if not _has_usable_yt_transcript(video_id):
-                    # No CC — pause and wait for user to confirm Whisper
-                    event = threading.Event()
-                    job["_whisper_event"]    = event
-                    job["_whisper_confirmed"] = None
-                    job["status"] = "waiting"
-                    job["phase"]  = "awaiting_whisper_confirm"
-                    save_job_snapshot(job)
-
-                    confirmed = event.wait(timeout=600)   # 10 分鐘逾時
-
-                    if not confirmed or not job.get("_whisper_confirmed"):
-                        job["status"] = "cancelled"
-                        job["phase"]  = "已取消（無字幕）"
-                        job["finished_at"] = time.time()
-                        save_job_snapshot(job)
-                        return
-
-                    # User confirmed — run Whisper
-                    job["status"] = "running"
-                    _run_yt_whisper(job, url, video_id)
-
-                    if not _has_usable_yt_transcript(video_id):
-                        raise RuntimeError("Whisper 轉錄完成但無可用逐字稿")
-
-            provider = get_note_provider()
-            job["provider"] = provider
-            log(f"→ 呼叫 {provider.title()} 分析逐字稿...")
-            job["phase"]    = "分析中"
-            save_job_snapshot(job)
-            proc = subprocess.Popen(
-                ["python3.10", str(analyze_script), video_id],
-                stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
-                text=True,
-                bufsize=1,
-                env={**os.environ.copy(), "JOB_ID": job_id, "PYTHONPATH": str(SERVER_DIR)},
-                cwd=str(YT_SKILL_DIR),
-            )
-            job["_proc"] = proc
-            assert proc.stdout is not None
-            for line in proc.stdout:
-                line = line.rstrip()
-                if not line:
-                    continue
-                if line.startswith("PROGRESS:"):
-                    parts = line.split(":", 2)
-                    if len(parts) >= 2:
-                        try:
-                            raw = int(parts[1])
-                            job["progress"] = max(job.get("progress", 0), raw)
-                        except ValueError:
-                            pass
-                        if len(parts) >= 3:
-                            job["phase"] = parts[2]
-                else:
-                    log(line)
-            proc.wait()
-
-            if proc.returncode == 0:
-                job["status"]   = "done"
-                job["phase"]    = "完成"
-                job["progress"] = 100
-                note_ptr = vid_dir / "note_path.txt"
-                note_path = ""
-                if note_ptr.exists():
-                    note_path = note_ptr.read_text().strip()
-                    log(f"筆記：{note_path}")
-                # 取標題
-                title_zh = video_id
-                analysis_path = vid_dir / "analysis.json"
-                if analysis_path.exists():
-                    try:
-                        title_zh = json.loads(analysis_path.read_text()).get("title_zh") or video_id
-                    except Exception:
-                        pass
-                from notify import send_note_done
-                yt_thumbnail = f"https://img.youtube.com/vi/{video_id}/maxresdefault.jpg"
-                send_note_done(title_zh, "yt", analysis_path=analysis_path, image_url=yt_thumbnail)
-                info_path = vid_dir / "info.json"
-                channel = ""
-                pub_date = ""
-                thumbnail = f"https://img.youtube.com/vi/{video_id}/mqdefault.jpg"
-                if info_path.exists():
-                    try:
-                        info = json.loads(info_path.read_text())
-                        channel = info.get("channel", "")
-                        pub_date = info.get("upload_date", "")
-                    except Exception:
-                        pass
-                inbox_item = {
-                    "id":        f"yt:{video_id}",
-                    "type":      "yt",
-                    "video_id":  video_id,
-                    "title":     title_zh,
-                    "channel":   channel,
-                    "pub_date":     pub_date,
-                    "thumbnail":    thumbnail,
-                    "note_path":    note_path,
-                    "note_created": int(Path(note_path).stat().st_ctime) if note_path and Path(note_path).exists() else 0,
-                    "url":          f"https://www.youtube.com/watch?v={video_id}",
-                }
-                items = _load_inbox()
-                if not any(i.get("id") == inbox_item["id"] for i in items):
-                    inbox_item["ts"] = time.time()
-                    items.insert(0, inbox_item)
-                    _save_inbox(items)
-            else:
-                job["status"] = "error"
-                job["phase"]  = "分析失敗"
-        except Exception as e:
-            if job.get("_cancelled") or "__cancelled__" in str(e):
-                pass  # cancel_job() already set status/phase
-            else:
-                job["status"] = "error"
-                job["phase"]  = "失敗"
-                log(f"✗ 例外：{e}")
-
-        job["finished_at"] = time.time()
-        save_job_snapshot(job)
-
-    t = threading.Thread(target=_run, daemon=True)
+    t = threading.Thread(
+        target=_run_yt_note_pipeline, args=(_jobs[job_id], video_id),
+        kwargs={"whisper": whisper}, daemon=True
+    )
     t.start()
 
     return {"job_id": job_id, "video_id": video_id}

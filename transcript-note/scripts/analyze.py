@@ -15,6 +15,15 @@ SKILL_DIR = Path(__file__).parent.parent
 SKILL_MD  = SKILL_DIR / "SKILL.md"
 PROJECT_ROOT = SKILL_DIR.parent.parent.parent.resolve()
 
+# 全系統共用的 claude 額度守門員（Arthur_App/scripts/lib/claude_guard.py）。
+# alpha_note 的大批補跑是最會吃額度的一端，它記下的 resetsAt 讓其他排程知道死區。
+_ARTHUR_ROOT = Path.home() / "Projects" / "Arthur_App"
+try:
+    sys.path.insert(0, str(_ARTHUR_ROOT / "scripts" / "lib"))
+    import claude_guard as _guard
+except Exception:  # noqa: BLE001 — 守門員缺席不該讓筆記生成整個掛掉
+    _guard = None
+
 sys.path.insert(0, str(PROJECT_ROOT / "server"))
 sys.path.insert(0, str(SKILL_DIR.parent / "server"))  # alpha_note/server（standalone 執行時）
 from claude_lock import claude_cli_lock
@@ -348,7 +357,7 @@ def main():
                     "--verbose",
                 ],
                 stdout=subprocess.PIPE,
-                stderr=subprocess.DEVNULL,
+                stderr=subprocess.STDOUT,
                 text=True,
                 bufsize=1,
                 env=os.environ.copy(),
@@ -367,6 +376,8 @@ def main():
                     continue
 
                 t = ev.get("type", "")
+                if t == "rate_limit_event" and _guard:
+                    _guard.record(ev.get("rate_limit_info") or {})
                 if t == "system" and ev.get("subtype") == "init":
                     print("PROGRESS:5:啟動中", flush=True)
                 elif t == "assistant":

@@ -2,21 +2,22 @@
 """
 update_reading_list.py — 將 Podcast 筆記加入待閱讀清單
 用法：python3 update_reading_list.py <work_dir>
+
+清單的讀寫邏輯在 server/reading_list.py（跟 YouTube pipeline 共用）。清單在
+vault 裡，背景排程可能讀不到（dataless 佔位檔 → EDEADLK）；讀不到時條目會排進
+~/.alpha-note/pending_reading_list.jsonl，下次成功時自動補寫。
 """
 
 import json
 import os
-import re
 import sys
-from datetime import date, timedelta
 from pathlib import Path
 
-READING_LIST = Path(os.environ.get(
-    "READING_LIST_PATH",
-    str(Path.home() / "Documents/arthurwang_DB/待看影片與Podcast清單.md")
-))
-SKILL_DIR    = Path(__file__).parent.parent
+SKILL_DIR    = Path(__file__).resolve().parent.parent
 CONFIG_PATH  = SKILL_DIR / "config" / "podcasts.json"
+
+sys.path.insert(0, str(SKILL_DIR / "server"))
+from reading_list import add_entry  # noqa: E402
 
 
 def load_config(podcast_id: str) -> dict:
@@ -44,57 +45,24 @@ def main():
     pod_cfg    = load_config(podcast_id)
     category   = pod_cfg.get("reading_list_category", "投資")
 
-    # 計算本週區間
-    today  = date.today()
-    monday = today - timedelta(days=today.weekday())
-    sunday = monday + timedelta(days=6)
-    this_week_header = (
-        f"## 🆕 本週新增（{monday.year}/{monday.month:02d}/{monday.day:02d}"
-        f" – {sunday.month:02d}/{sunday.day:02d}）"
-    )
+    result = add_entry({
+        "note_title": note_title,
+        "category": category,
+        "channel": pod_cfg.get("name", ""),
+    })
 
-    content = READING_LIST.read_text(encoding="utf-8")
-
-    # 判斷是否需要輪替週別
-    current_match = re.search(r'## 🆕 本週新增（[^）]+）', content)
-    need_new_week = True
-    if current_match:
-        m = re.search(r'(\d{4})/(\d{2})/(\d{2})', current_match.group(0))
-        if m:
-            existing_monday = date(int(m.group(1)), int(m.group(2)), int(m.group(3)))
-            if existing_monday == monday:
-                need_new_week = False
-
-    if need_new_week and current_match:
-        existing_header = current_match.group(0)
-        m2 = re.search(r'（(\d{4}/\d{2}/\d{2} – \d{2}/\d{2})）', existing_header)
-        last_week_range = m2.group(1) if m2 else ""
-        last_week_label = f"## 📅 上週（{last_week_range}）"
-        content = content.replace(existing_header, last_week_label, 1)
-        content = content.replace(last_week_label, f"{this_week_header}\n\n" + last_week_label, 1)
-    elif need_new_week:
-        insert_after = re.search(r'^# 待看影片與 Podcast 清單\n', content, re.MULTILINE)
-        pos = insert_after.end() if insert_after else 0
-        content = content[:pos] + f"\n{this_week_header}\n\n---\n\n" + content[pos:]
-
-    # 插入條目
-    new_entry = f"- [ ] [[{note_title}]]"
-    if new_entry in content:
-        print(f"已存在，跳過：{note_title}")
+    if not result["ok"]:
+        print(f"WARN: 待看清單讀不到，條目已排入 pending queue：{result['error']}")
+        print("WARN: 之後可執行 "
+              "`WORK_DIR=... python3 transcript-note/scripts/update_reading_list.py --flush` 補寫")
         return
 
-    category_header = f"### {category}"
-    week_block = re.search(r'(## 🆕 本週新增[^\n]*\n)(.*?)(?=\n## |\Z)', content, re.DOTALL)
-    if week_block:
-        week_body = week_block.group(2)
-        if category_header in week_body:
-            content = content.replace(category_header + "\n", category_header + "\n" + new_entry + "\n", 1)
-        else:
-            insert_pos = week_block.end()
-            content = content[:insert_pos] + f"\n{category_header}\n{new_entry}\n" + content[insert_pos:]
-
-    READING_LIST.write_text(content, encoding="utf-8")
-    print(f"已加入 待閱讀清單 [{category}]：{note_title}")
+    for title in result["added"]:
+        print(f"已加入 待閱讀清單 [{category}]：{title}")
+    if result["flushed"]:
+        print(f"（其中 {result['flushed']} 筆是先前積欠的 pending 條目）")
+    if not result["added"]:
+        print(f"已存在，跳過：{note_title}")
 
 
 if __name__ == "__main__":

@@ -1,0 +1,13 @@
+{
+  "channels": [
+    {
+      "handle": "@pragmaticengineer",
+      "name": "The Pragmatic Engineer",
+      "limit": 5,
+      "display_limit": "all",
+      "enabled": true,
+      "channel_id": "UCPbwhExawYrn9xxI21TFfyw",
+      "avatar": "https://yt3.googleusercontent.com/qG5_w-Lf6SyIgYXz3vm3ZgpGe-swbizzXsCM5oaOdlTL8AQzV48UMt3Wga-g5sfB7Mj7qH5qow=s900-c-k-c0x00ffffff-no-rj"
+    }
+  ]
+}

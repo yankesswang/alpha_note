@@ -1,7 +1,11 @@
 #!/usr/bin/env python3
 """Step 5: Generate Obsidian note from analysis.json + info.json"""
-import json, os, re
+import json, os, re, sys
 from datetime import date
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent / "server"))
+from channel_label import channel_folder, channel_tag  # noqa: E402
 
 work_dir      = os.environ["WORK_DIR"]
 yt_url        = os.environ["YT_URL"]
@@ -13,9 +17,8 @@ with open(f"{work_dir}/analysis.json") as f: data = json.load(f)
 with open(f"{work_dir}/info.json")     as f: info = json.load(f)
 
 # 頻道子資料夾
-channel_raw  = info.get("channel", "").strip()
-safe_channel = re.sub(r'[/\\:*?"<>|]', ' ', channel_raw).strip() if channel_raw else "未分類"
-safe_channel = re.sub(r'\s+', ' ', safe_channel)
+channel_raw  = info.get("channel", "").strip() or "未分類"
+safe_channel = channel_folder(channel_raw)
 note_dir     = os.path.join(NOTE_ROOT, safe_channel)
 os.makedirs(note_dir, exist_ok=True)
 
@@ -45,7 +48,7 @@ def yq(x):
     return json.dumps(str(x), ensure_ascii=False)
 
 # --- Frontmatter ---
-tag_lines = ["  - 影片筆記", "  - YouTube", "  - 逐字稿筆記"]
+tag_lines = ["  - 影片筆記", "  - YouTube", "  - 逐字稿筆記", f"  - {channel_tag(channel_raw)}"]
 for t in tags:
     tag_lines.append(f"  - {t}")
 
@@ -53,7 +56,8 @@ lines = [
     "---",
     f"title: {yq(title_zh)}",
     f"date: {yq(today)}",
-    f"source: {yq(info['channel'])}",
+    f"source: {yq(channel_raw)}",
+    f"channel: {yq(channel_raw)}",
     f"topic: {yq(topic)}",
     "tags:",
 ] + tag_lines + [

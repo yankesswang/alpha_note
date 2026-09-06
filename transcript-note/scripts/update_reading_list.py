@@ -1,79 +1,70 @@
 #!/usr/bin/env python3
-"""Step 6: Update 待看影片與Podcast清單.md with new note entry"""
-import json, os, re
-from datetime import date, timedelta
+"""Step 6: Update 待看影片與Podcast清單.md with new note entry
 
-work_dir = os.environ["WORK_DIR"]
+實際邏輯在 server/reading_list.py（跟 Podcast pipeline 共用）。清單在 vault 裡，
+背景排程可能讀不到（dataless 佔位檔 → EDEADLK）；讀不到時不讓整條 pipeline 掛掉，
+條目會排進 ~/.alpha-note/pending_reading_list.jsonl，下次成功時自動補寫。
 
-with open(f"{work_dir}/note_path.txt") as f:
-    note_path = f.read().strip()
-with open(f"{work_dir}/analysis.json") as f:
-    data = json.load(f)
+手動補寫：python3 update_reading_list.py --flush
+"""
+import json
+import os
+import sys
+from pathlib import Path
 
-note_title    = os.path.splitext(os.path.basename(note_path))[0]
-category      = data.get("reading_list_category", "").split("|")[0].strip()
-_vault = os.environ.get("VAULT_ROOT", os.path.join(os.path.expanduser("~"), "Documents", "arthurwang_DB"))
-reading_list  = os.environ.get("READING_LIST_PATH", os.path.join(_vault, "待看影片與Podcast清單.md"))
+SCRIPT_DIR = Path(__file__).resolve().parent
+sys.path.insert(0, str(SCRIPT_DIR.parent.parent / "server"))  # alpha_note/server
+from reading_list import add_entry  # noqa: E402
 
-# ── Compute this week's Monday–Sunday (week starts Monday) ──────────────────
-today   = date.today()
-monday  = today - timedelta(days=today.weekday())
-sunday  = monday + timedelta(days=6)
-this_week_header = (
-    f"## 🆕 本週新增（{monday.year}/{monday.month:02d}/{monday.day:02d}"
-    f" – {sunday.month:02d}/{sunday.day:02d}）"
-)
 
-with open(reading_list, encoding="utf-8") as f:
-    content = f.read()
+def entry_from_work_dir(work_dir: str) -> dict:
+    with open(f"{work_dir}/note_path.txt") as f:
+        note_path = f.read().strip()
+    with open(f"{work_dir}/analysis.json") as f:
+        data = json.load(f)
+    info_path = Path(work_dir, "info.json")
+    info = json.loads(info_path.read_text(encoding="utf-8")) if info_path.exists() else {}
+    return {
+        "note_title": os.path.splitext(os.path.basename(note_path))[0],
+        "category": data.get("reading_list_category", "").split("|")[0].strip(),
+        # 頻道是清單的第一層分組；info.json 沒有就退回筆記所在的資料夾名
+        "channel": (info.get("channel") or "").strip()
+        or os.path.basename(os.path.dirname(note_path)),
+    }
 
-# ── Check whether the existing 🆕 header matches this week ─────────────────
-current_header_match = re.search(r'## 🆕 本週新增（[^）]+）', content)
-need_new_week = True
-if current_header_match:
-    existing = current_header_match.group(0)
-    m = re.search(r'(\d{4})/(\d{2})/(\d{2})', existing)
-    if m:
-        existing_monday = date(int(m.group(1)), int(m.group(2)), int(m.group(3)))
-        if existing_monday == monday:
-            need_new_week = False
 
-# ── Rotate week if needed ───────────────────────────────────────────────────
-if need_new_week and current_header_match:
-    existing_header = current_header_match.group(0)
-    m2 = re.search(r'（(\d{4}/\d{2}/\d{2} – \d{2}/\d{2})）', existing_header)
-    last_week_range = m2.group(1) if m2 else ""
-    last_week_label = f"## 📅 上週（{last_week_range}）"
-    content = content.replace(existing_header, last_week_label, 1)
-    new_block = f"{this_week_header}\n\n"
-    content = content.replace(last_week_label, new_block + last_week_label, 1)
-elif need_new_week:
-    insert_after = re.search(r'^# 待看影片與 Podcast 清單\n', content, re.MULTILINE)
-    pos = insert_after.end() if insert_after else 0
-    content = content[:pos] + f"\n{this_week_header}\n\n---\n\n" + content[pos:]
+def main() -> int:
+    flush_only = "--flush" in sys.argv
+    work_dir = os.environ.get("WORK_DIR", "")
 
-# ── Find the target 🆕 section and insert entry ─────────────────────────────
-new_entry = f"- [ ] [[{note_title}]]"
-if new_entry in content:
-    print(f"Already in list: {note_title}")
-else:
-    category_header = f"### {category}"
-    week_block_match = re.search(
-        r'(## 🆕 本週新增[^\n]*\n)(.*?)(?=\n## |\Z)',
-        content, re.DOTALL
-    )
-    if week_block_match:
-        week_body = week_block_match.group(2)
-        if category_header in week_body:
-            content = content.replace(
-                category_header + "\n",
-                category_header + "\n" + new_entry + "\n",
-                1
-            )
-        else:
-            insert_pos = week_block_match.end()
-            new_section = f"\n{category_header}\n{new_entry}\n"
-            content = content[:insert_pos] + new_section + content[insert_pos:]
-    with open(reading_list, "w", encoding="utf-8") as f:
-        f.write(content)
-    print(f"Added to 待看影片與Podcast清單 [{category}]: {note_title}")
+    entry = None
+    if not flush_only:
+        if not work_dir:
+            print("ERROR: 需要 WORK_DIR，或用 --flush 只補 queue", file=sys.stderr)
+            return 1
+        entry = entry_from_work_dir(work_dir)
+
+    result = add_entry(entry)
+    marker = Path(work_dir, "reading_list_pending.txt") if work_dir else None
+
+    if not result["ok"]:
+        if marker and entry:
+            # 給 server 一個看得見的訊號，讓 job 標成「清單待補」而不是「完成」
+            marker.write_text(entry["note_title"], encoding="utf-8")
+        print(f"WARN: 待看清單讀不到，條目已排入 pending queue：{result['error']}")
+        print("WARN: 之後可執行 `python3 update_reading_list.py --flush` 補寫")
+        return 0
+
+    if marker:
+        marker.unlink(missing_ok=True)
+    for title in result["added"]:
+        print(f"Added to 待看影片與Podcast清單: {title}")
+    if result["flushed"]:
+        print(f"（其中 {result['flushed']} 筆是先前積欠的 pending 條目）")
+    if not result["added"]:
+        print("Already in list（沒有新增條目）")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

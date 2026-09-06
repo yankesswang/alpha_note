@@ -150,12 +150,13 @@ def add_podcaster(body: dict):
     podcast_root   = cfg.get("podcast_root", f"{vault_root}/Podcast")
     safe_name      = re.sub(r'[/\\:*?"<>|]', ' ', name).strip()
 
-    note_dir_map   = {"investment": f"{vault_root}/投資"}
-    note_dir       = note_dir_map.get(note_type, f"{vault_root}/AI Knowledge")
+    # 每個節目一個資料夾（跟既有三檔 config 一致）。以前新註冊的節目會全部平鋪進
+    # 投資/ 或 AI Knowledge/，等於少掉頻道這層分類。
+    note_dir       = f"{podcast_root}/{safe_name}/notes"
     transcript_dir = f"{podcast_root}/{safe_name}/transcripts"
 
     # 建立資料夾
-    for d in [transcript_dir]:
+    for d in [transcript_dir, note_dir]:
         Path(d).mkdir(parents=True, exist_ok=True)
 
     new_pod = {

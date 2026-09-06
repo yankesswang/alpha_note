@@ -12,8 +12,11 @@ import sys
 from datetime import date
 from pathlib import Path
 
+SKILL_DIR = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(SKILL_DIR / "server"))
+from channel_label import channel_tag  # noqa: E402
 
-SKILL_DIR = Path(__file__).parent.parent
+
 CONFIG_PATH = SKILL_DIR / "config" / "podcasts.json"
 OUTPUT_SETTINGS_PATH = SKILL_DIR / "data" / "output_settings.json"
 
@@ -53,14 +56,16 @@ def generate_investment_note(data: dict, info: dict, pod_cfg: dict, today: str) 
     source_url   = info.get("rss", pod_cfg.get("rss", ""))
 
     # Frontmatter
-    tag_lines = [f"  - {t}" for t in (["台股", "Podcast", pod_cfg["name"]] + tags)]
+    channel = pod_cfg["name"]
+    tag_lines = [f"  - {t}" for t in (["台股", "Podcast", channel_tag(channel)] + tags)]
     stock_lines = [f"  - {s}" for s in stocks]
 
     lines = [
         "---",
         f"title: {yq(title_zh)}",
         f"date: {yq(today)}",
-        f"source: {yq(pod_cfg['name'])}",
+        f"source: {yq(channel)}",
+        f"channel: {yq(channel)}",
         f"topic: {yq(topic)}",
         "tags:",
     ] + tag_lines

@@ -26,6 +26,15 @@ INSTRUCTIONS   = PROJECT_ROOT / "instructions" / "note-investment.md"
 CUSTOM_PROMPT  = SKILL_DIR / "data" / "custom_prompt.md"
 TRANSCRIPTION_SETTINGS_PATH = SKILL_DIR / "data" / "transcription_settings.json"
 
+# 全系統共用的 claude 額度守門員（Arthur_App/scripts/lib/claude_guard.py）。
+# alpha_note 的大批補跑是最會吃額度的一端，它記下的 resetsAt 讓其他排程知道死區。
+_ARTHUR_ROOT = Path.home() / "Projects" / "Arthur_App"
+try:
+    sys.path.insert(0, str(_ARTHUR_ROOT / "scripts" / "lib"))
+    import claude_guard as _guard
+except Exception:  # noqa: BLE001 — 守門員缺席不該讓筆記生成整個掛掉
+    _guard = None
+
 LANG_LABELS = {"zh": "繁體中文", "en": "English", "auto": "（依逐字稿語言自動判斷）"}
 
 
@@ -343,7 +352,7 @@ def main():
             "--verbose",
         ],
         stdout=subprocess.PIPE,
-        stderr=subprocess.DEVNULL,
+        stderr=subprocess.STDOUT,
         text=True,
         bufsize=1,
         env={**os.environ, "PODCAST_ID": args.podcast},
@@ -364,6 +373,10 @@ def main():
             continue
 
         t = ev.get("type", "")
+        if t == "rate_limit_event" and _guard:
+            # 第一行就送出，模型還沒開工 —— 順手把 resetsAt 收進全系統共用 state，
+            # 其他元件（例如 05:00 的持倉卡）才知道死區到什麼時候。
+            _guard.record(ev.get("rate_limit_info") or {})
         if t == "system" and ev.get("subtype") == "init":
             print("PROGRESS:5:啟動中", flush=True)
         elif t == "assistant":

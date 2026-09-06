@@ -9,10 +9,13 @@ from settings import CACHE_DB_PATH
 
 def _connect() -> sqlite3.Connection:
     CACHE_DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(CACHE_DB_PATH)
+    # 背景 refresh worker 會有多條 thread 同時寫（單一頻道可能上千列），
+    # 預設的 5s busy timeout 不夠，會噴 "database is locked"。
+    conn = sqlite3.connect(CACHE_DB_PATH, timeout=30)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA synchronous=NORMAL")
+    conn.execute("PRAGMA busy_timeout=30000")
     return conn
 
 
