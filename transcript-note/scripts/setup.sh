@@ -32,6 +32,16 @@ command -v yt-dlp >/dev/null || { echo "ERROR: yt-dlp not found. Run: pip instal
 
 # ── Step 2: Download metadata ───────────────────────────────────────────────
 yt-dlp --dump-json --no-playlist "$YT_URL" 2>/dev/null > "$WORK_DIR/meta.json" || true
+# 移除用不到的大欄位（automatic_captions 一支影片可達 10MB 以上）；下游只讀 title/channel/duration/chapters/description/webpage_url
+python3 - "$WORK_DIR/meta.json" <<'PY' 2>/dev/null || true
+import json, os, sys
+p = sys.argv[1]
+d = json.load(open(p))
+for k in ("automatic_captions", "formats", "requested_formats", "thumbnails"):
+    d.pop(k, None)
+json.dump(d, open(p + ".tmp", "w"), ensure_ascii=False)
+os.replace(p + ".tmp", p)
+PY
 if [ ! -s "$WORK_DIR/meta.json" ]; then
   echo '{"title":"Unknown","channel":"Unknown","duration":0,"description":"","chapters":[]}' > "$WORK_DIR/meta.json"
 fi

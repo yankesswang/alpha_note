@@ -11,6 +11,7 @@
 <link rel="icon" href="icon-192.png">
 <title>AlphaNote</title>
 <script src="theme.js"></script>
+<script src="note-editor.js" defer></script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -283,36 +284,142 @@ a{color:var(--accent);text-decoration:none}
 #paste input::placeholder{color:var(--text-mute)}
 .paste-note{margin:var(--sp-2) 0 0;font-size:var(--fs-xs);color:var(--text-mute)}
 
-/* ── Note list ───────────────────────────────────────── */
+/* ── Note card ───────────────────────────────────────── */
 .notes{display:grid;gap:var(--sp-2)}
-@media (min-width:1100px){ .notes{grid-template-columns:repeat(2,1fr)} }
+@media (min-width:1180px){ .notes{grid-template-columns:repeat(2,1fr)} }
+
 .note{
-  display:grid;grid-template-columns:104px 1fr;gap:var(--sp-4);
+  position:relative;display:grid;grid-template-columns:132px minmax(0,1fr);gap:var(--sp-4);
   padding:var(--sp-3);border:1px solid var(--line);border-radius:var(--r);
-  background:var(--surface);cursor:pointer;text-align:left;width:100%;
-  transition:border-color .16s var(--ease),transform .1s var(--ease);
+  background:var(--surface);text-align:left;
+  transition:border-color .16s var(--ease),box-shadow .16s var(--ease);
 }
-.note:hover{border-color:var(--line-strong)}
+.note:hover{border-color:var(--line-strong);box-shadow:var(--shadow-sm)}
 .note:active{transform:scale(.996)}
-.note.is-read{opacity:.6}
-.note .thumb{
-  aspect-ratio:16/9;width:100%;border-radius:var(--r-sm);object-fit:cover;
-  background:var(--surface-2);display:block;
+/* 整張卡是點擊區，但卡內的標籤與收藏要點得到 —— 用拉伸的透明按鈕當底層，
+   互動元素往上疊一層。這樣 <h3> 也不必再包在 <button> 裡（button 只吃 phrasing content）。 */
+.note .open{position:absolute;inset:0;z-index:1;border-radius:inherit}
+.note .open:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.note .shot{position:relative;align-self:start}
+.note .body{position:relative;min-width:0}
+
+.note .thumb-ph{
+  aspect-ratio:16/9;width:100%;border-radius:var(--r-sm);background:var(--surface-2);
+  display:grid;place-items:center;color:var(--text-mute);
 }
-.note .thumb-ph{aspect-ratio:16/9;width:100%;border-radius:var(--r-sm);background:var(--surface-2);
-  display:grid;place-items:center;color:var(--text-mute)}
+/* 圖疊在 placeholder 上：69/468 筆沒有縮圖，載入失敗時 img 自己移除就露出底圖，
+   不必在 onerror 裡拼 HTML 字串。 */
+.note .thumb{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;
+  border-radius:var(--r-sm);display:block;background:var(--surface-2)}
+.note .thumb-ph svg{width:20px;height:20px}
+
 .note h3{
-  margin:0 0 var(--sp-1);font-size:var(--fs-base);line-height:1.4;font-weight:600;letter-spacing:-.01em;
+  margin:0 0 5px;font-size:var(--fs-base);line-height:1.4;font-weight:600;letter-spacing:-.01em;
   display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;
 }
-.note .meta{display:flex;gap:var(--sp-2);align-items:center;flex-wrap:wrap;
-  font-size:var(--fs-xs);color:var(--text-mute)}
+/* 已讀不整張降透明度 —— 那會把內文壓到 AA 以下。只降標題一階，狀態改用 meta 的文字標記。 */
+.note.is-read h3{color:var(--text-dim);font-weight:500}
+.note.is-read .thumb,.note.is-read .thumb-ph{opacity:.72}
+
+.note .meta{display:flex;gap:6px;align-items:center;flex-wrap:wrap;
+  font-size:var(--fs-xs);color:var(--text-mute);line-height:1.6}
 .note .meta .dot{opacity:.4}
-.note .sum{
-  margin-top:var(--sp-2);font-size:var(--fs-xs);color:var(--text-dim);line-height:1.6;
+.note .meta>span{display:inline-flex;align-items:center;gap:5px;min-width:0}
+.note .meta .src{width:12px;height:12px;flex-shrink:0;opacity:.75}
+.note .meta .done{display:inline-flex;align-items:center;gap:3px;color:var(--ok);font-weight:600}
+.note .meta .done svg{width:11px;height:11px}
+
+.note .thesis{
+  margin:6px 0 0;font-size:var(--fs-xs);color:var(--text-dim);line-height:1.65;
   display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;
 }
-@media (max-width:767px){ .note{grid-template-columns:88px 1fr;gap:var(--sp-3)} }
+.note .labels{display:flex;gap:5px;align-items:center;flex-wrap:wrap;margin-top:var(--sp-2)}
+/* 領域（topic）是描述、不是 facet：靜態方塊。主題（tag）可以點，做成可按的 pill。 */
+.note .dom{
+  max-width:100%;padding:2px 7px;border-radius:var(--r-sm);background:var(--surface-2);
+  color:var(--text-dim);font-size:var(--fs-2xs);font-weight:600;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+.note .tag{
+  position:relative;z-index:2;padding:2px 8px;border-radius:999px;border:1px solid var(--line);
+  color:var(--text-mute);font-size:var(--fs-2xs);white-space:nowrap;
+  transition:border-color .16s var(--ease),color .16s var(--ease);
+}
+.note .tag:hover{border-color:var(--accent-line);color:var(--accent-ink)}
+.note .star{
+  position:absolute;z-index:2;top:var(--sp-2);right:var(--sp-2);
+  width:28px;height:28px;border-radius:var(--r-sm);display:grid;place-items:center;
+  color:var(--text-mute);opacity:0;transition:opacity .16s var(--ease),color .16s var(--ease);
+}
+.note .star svg{width:15px;height:15px}
+.note:hover .star,.note .star:focus-visible,.note .star.on{opacity:1}
+.note .star:hover{background:var(--surface-2);color:var(--text)}
+.note .star.on{color:var(--accent);fill:var(--accent)}
+.note .star.on svg{fill:currentColor}
+@media (pointer:coarse){
+  .note .star{opacity:1;width:44px;height:44px}
+  /* 標籤在卡片上是次要資訊，不該為了 44px 把每張卡撐高 ——
+     視覺尺寸不動，用 ::after 把「點擊目標」撐到 44（WCAG 2.5.5 量的是目標不是外觀）。 */
+  .note .tag{position:relative}
+  .note .tag::after{content:"";position:absolute;left:0;right:0;top:50%;
+    height:44px;transform:translateY(-50%);min-width:44px}
+}
+
+@media (max-width:767px){
+  .note{grid-template-columns:104px minmax(0,1fr);gap:var(--sp-3)}
+  /* meta 在窄螢幕一定會換行，中點會被留在行尾變成孤兒 —— 換行時改用間距分隔 */
+  .note .meta{gap:2px var(--sp-3)}
+  .note .meta .dot{display:none}
+  .note .dom{max-width:60vw}
+}
+
+/* 骨架：形狀對齊真正的卡片，資料回來時不會位移（CLS） */
+.note-skel{
+  display:grid;grid-template-columns:132px minmax(0,1fr);gap:var(--sp-4);
+  padding:var(--sp-3);border:1px solid var(--line);border-radius:var(--r);background:var(--surface);
+}
+.note-skel .a{aspect-ratio:16/9;width:100%;border-radius:var(--r-sm)}
+.note-skel .b{height:15px;margin-bottom:7px}
+.note-skel .c{height:11px;width:52%;margin-bottom:11px}
+.note-skel .d{height:11px;margin-bottom:5px}
+.note-skel .e{height:11px;width:78%}
+@media (max-width:767px){ .note-skel{grid-template-columns:104px minmax(0,1fr);gap:var(--sp-3)} }
+
+/* ── 書庫 facet bar ──────────────────────────────────── */
+.facets{display:flex;flex-wrap:wrap;gap:var(--sp-2);align-items:center;margin-bottom:var(--sp-3)}
+.facet{
+  display:inline-flex;align-items:center;gap:6px;min-height:32px;padding:0 var(--sp-3);
+  border-radius:var(--r-sm);border:1px solid var(--line);background:var(--surface);
+  font-size:var(--fs-xs);font-weight:500;color:var(--text-dim);max-width:100%;
+  transition:border-color .16s var(--ease),color .16s var(--ease),background .16s var(--ease);
+}
+.facet:hover{border-color:var(--line-strong);color:var(--text)}
+.facet.on{background:var(--accent-wash);border-color:var(--accent-line);color:var(--accent-ink);font-weight:600}
+.facet .lbl{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:15ch}
+.facet .caret{width:12px;height:12px;flex-shrink:0;opacity:.6}
+.facet .x{width:12px;height:12px;flex-shrink:0}
+/* 選中的 facet 是「換選擇」＋「清除」兩顆按鈕，但要看起來是同一顆 chip */
+.facet-pair{display:inline-flex}
+.facet-pair .facet:first-child{border-radius:var(--r-sm) 0 0 var(--r-sm);padding-right:var(--sp-2)}
+.facet-pair .facet:last-child{border-radius:0 var(--r-sm) var(--r-sm) 0;border-left:none;
+  padding:0 var(--sp-2);color:var(--accent-ink);opacity:.75}
+.facet-pair .facet:last-child:hover{opacity:1;background:var(--accent-line)}
+.facet-clear{font-size:var(--fs-xs);color:var(--text-mute);padding:0 var(--sp-2);min-height:32px}
+.facet-clear:hover{color:var(--accent)}
+.lib-count{font-size:var(--fs-xs);color:var(--text-mute);margin:0 0 var(--sp-3)}
+.lib-count b{color:var(--text-dim);font-weight:600;font-variant-numeric:tabular-nums}
+
+/* 選擇器 sheet 內的清單 */
+.pick{max-height:52vh;overflow-y:auto;margin:0 calc(var(--sp-5) * -1);padding:0 var(--sp-5)}
+.pick button{
+  display:flex;align-items:center;justify-content:space-between;gap:var(--sp-3);width:100%;
+  min-height:42px;padding:0 var(--sp-2);border-radius:var(--r-sm);text-align:left;
+  font-size:var(--fs-sm);color:var(--text-dim);
+}
+.pick button:hover{background:var(--surface-2);color:var(--text)}
+.pick button.on{color:var(--accent-ink);font-weight:600}
+.pick button .n{font-size:var(--fs-xs);color:var(--text-mute);font-variant-numeric:tabular-nums;flex-shrink:0}
+.pick .none{padding:var(--sp-5) 0;text-align:center;color:var(--text-mute);font-size:var(--fs-sm)}
 
 /* ── Job / progress ──────────────────────────────────── */
 .job{border:1px solid var(--accent-line);background:var(--surface);border-radius:var(--r);
@@ -598,13 +705,21 @@ a{color:var(--accent);text-decoration:none}
 /* ── 編輯 ── */
 #r-editor{display:none}
 #r-editor.on{display:block}
-#r-edit-ta{
-  width:100%;min-height:60vh;padding:var(--sp-4);border-radius:var(--r-sm);
-  border:1px solid var(--line);background:var(--surface);color:var(--text);
-  font-family:var(--mono);font-size:var(--fs-sm);line-height:1.7;resize:vertical;outline:none;
-  tab-size:2;
+#r-fm{margin:0 0 var(--sp-3);border:1px solid var(--line);border-radius:var(--r-sm);background:var(--surface)}
+#r-fm summary{cursor:pointer;padding:var(--sp-2) var(--sp-3);font-size:var(--fs-xs);color:var(--text-dim);user-select:none}
+#r-fm-ta{
+  display:block;width:100%;min-height:160px;padding:var(--sp-3);border:0;border-top:1px solid var(--line);
+  background:transparent;color:var(--text);font-family:var(--mono);font-size:var(--fs-xs);line-height:1.7;
+  resize:vertical;outline:none;tab-size:2;
 }
-#r-edit-ta:focus{border-color:var(--accent-line)}
+/* Toast UI 編輯器套上 AlphaNote 的字體與配色 */
+#r-wysiwyg .toastui-editor-defaultUI{border-color:var(--line);border-radius:var(--r-sm);overflow:hidden}
+#r-wysiwyg .toastui-editor-contents{font-size:var(--fs-md, 16px);line-height:1.8}
+#r-wysiwyg .toastui-editor-contents p,#r-wysiwyg .toastui-editor-contents li{color:var(--text)}
+#r-wysiwyg .toastui-editor-defaultUI-toolbar{background:var(--surface-2, var(--surface));border-bottom-color:var(--line)}
+#r-wysiwyg .ProseMirror{min-height:55vh}
+[data-theme="dark"] #r-wysiwyg .toastui-editor-dark .ProseMirror,
+[data-theme="dark"] #r-wysiwyg .toastui-editor-dark.toastui-editor-defaultUI{background:var(--surface)}
 .edit-hint{font-size:var(--fs-xs);color:var(--text-mute);margin:0 0 var(--sp-3);line-height:1.6}
 
 #rdock{
@@ -627,12 +742,18 @@ a{color:var(--accent);text-decoration:none}
   max-height:90vh;overflow-y:auto;padding:var(--sp-2) var(--sp-5) calc(var(--sp-6) + var(--safe-b));
   box-shadow:var(--shadow-lg);
 }
-#sheet.on{transform:none}
+#sheet.on{transform:none;visibility:visible}
+/* 關起來的 sheet 只是移出畫面，裡面的按鈕還留在 tab 順序裡（選擇器有上百顆）。
+   用 visibility 把它拿出焦點順序，delay 等滑出動畫跑完才生效。 */
+#sheet{visibility:hidden;transition:transform .26s var(--ease),visibility 0s .26s}
+#sheet.on{transition:transform .26s var(--ease),visibility 0s}
 @media (min-width:768px){
   #sheet{inset:50% auto auto 50%;width:min(560px,92vw);max-height:86vh;
     border-radius:var(--r-lg);border:1px solid var(--line);
-    transform:translate(-50%,-46%) scale(.98);opacity:0;transition:opacity .18s var(--ease),transform .18s var(--ease)}
-  #sheet.on{transform:translate(-50%,-50%) scale(1);opacity:1}
+    transform:translate(-50%,-46%) scale(.98);opacity:0;
+    transition:opacity .18s var(--ease),transform .18s var(--ease),visibility 0s .18s}
+  #sheet.on{transform:translate(-50%,-50%) scale(1);opacity:1;
+    transition:opacity .18s var(--ease),transform .18s var(--ease),visibility 0s}
 }
 .grip{width:34px;height:4px;border-radius:2px;background:var(--line-strong);margin:var(--sp-2) auto var(--sp-4)}
 @media (min-width:768px){.grip{display:none}}
@@ -691,6 +812,8 @@ label.lbl{display:block;font-size:var(--fs-xs);color:var(--text-dim);margin-bott
   .btn,.btn.sm{min-height:44px;padding:0 var(--sp-4)}
   .btn.icon{width:44px}
   .chip{min-height:44px;padding:0 var(--sp-4)}
+  .facet,.facet-clear{min-height:44px}
+  .pick button{min-height:44px}
   .rail-icon{width:44px;height:44px;flex-shrink:0}
   /* 閱讀器工具列在 390px 下會把 icon 擠扁，讓分頁切換先讓位 */
   #reader .bar{gap:2px;padding:var(--sp-2) var(--sp-1)}
@@ -779,10 +902,13 @@ label.lbl{display:block;font-size:var(--fs-xs);color:var(--text-dim);margin-bott
       <div class="phead">
         <div><h1>書庫</h1><p class="sub" id="lib-sub"></p></div>
       </div>
-      <div class="scroll-x" id="lib-filters"></div>
-      <div class="scroll-x" id="lib-channels"></div>
-      <div class="scroll-x" id="lib-tags"></div>
-      <div id="lib-list" style="margin-top:var(--sp-3)"></div>
+      <div class="scroll-x" style="margin-bottom:var(--sp-3)">
+        <div class="seg" id="lib-status" role="group" aria-label="閱讀狀態"></div>
+      </div>
+      <div class="facets" id="lib-facets"></div>
+      <p class="lib-count" id="lib-count"></p>
+      <div id="lib-list"></div>
+      <div id="lib-more"></div>
     </section>
 
     <!-- ══ 搜尋 ══ -->
@@ -885,8 +1011,13 @@ label.lbl{display:block;font-size:var(--fs-xs);color:var(--text-dim);margin-bott
     <div id="r-main">
       <div id="r-view"></div>
       <div id="r-editor">
-        <p class="edit-hint">直接改 Markdown（含最上方的 frontmatter）。存檔會寫回 Obsidian 的 .md 檔。</p>
-        <textarea id="r-edit-ta" spellcheck="false"></textarea>
+        <p class="edit-hint">像在文件裡一樣直接改：用工具列或 ⌘B／⌘I 加粗斜體，「- 」開頭自動變清單。⌘S 儲存，寫回 Obsidian 的 .md；沒改到的段落會保持原樣。</p>
+        <details id="r-fm">
+          <summary>屬性（標題、日期、標籤…）</summary>
+          <textarea id="r-fm-ta" spellcheck="false" aria-label="筆記屬性（YAML）"></textarea>
+        </details>
+        <div id="r-wysiwyg"></div>
+        <p id="r-edit-loading" class="edit-hint">載入編輯器…</p>
       </div>
     </div>
     <div id="r-grip" role="separator" aria-orientation="vertical" tabindex="0"
@@ -1042,27 +1173,137 @@ function sect(title, hint, goto, gotoLabel){
     (goto ? `<button class="link" onclick="go('${goto}')">${esc(gotoLabel)}</button>`
           : `<span class="hint">${esc(hint||'')}</span>`) + `</div>`;
 }
-function noteCard(n){
-  const thumb = n.thumbnail
-    ? `<img class="thumb" src="${esc(n.thumbnail)}" alt="" loading="lazy" width="104" height="59"
-        onerror="this.outerHTML='<div class=\\'thumb-ph\\'></div>'">`
-    : `<div class="thumb-ph"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M9 18V5l10-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="16" cy="16" r="3"/></svg></div>`;
-  const snip = (n.snippets && n.snippets.length ? n.snippets[0] : n.summary || '').slice(0,160);
-  return `<button class="note ${n.status==='read'?'is-read':''}" onclick="openReader('${esc(n.key)}')">
-    <div>${thumb}</div>
-    <div style="min-width:0">
-      <h3>${esc(n.title)}</h3>
-      <div class="meta">
-        ${n.channel?`<span>${esc(n.channel)}</span><span class="dot">·</span>`:''}
-        <span>${esc(ago(n.note_date))}</span>
-        ${n.duration?`<span class="dot">·</span><span>${esc(n.duration)}</span>`:''}
-        ${n.status==='later'?'<span class="badge info">稍後</span>':''}
-        ${n.starred?'<span class="badge accent">★ 收藏</span>':''}
-      </div>
-      ${snip?`<div class="sum">${esc(snip)}</div>`:''}
-    </div>
-  </button>`;
+/* ── Note card ──────────────────────────────────────────
+   卡片同時給「今天」「書庫」「搜尋」三處用，所以資料一律做防禦性處理。 */
+
+/* duration 欄位 468 筆裡有 467 筆是空的，唯一有值的還存成原始秒數字串（"3002.0"），
+   直接印會變成 "3002.0"。word_count 反而全庫都有值，改標「讀完要多久」。中文約 450 字/分。 */
+const readMin = wc => wc > 0 ? `讀 ${Math.max(1, Math.round(wc / 450))} 分` : '';
+
+/* 顯示的日期必須和後端的排序鍵一致（pub_date，缺的退回 note_date），
+   不然清單又會變成「排序看不出道理」—— 之前就是排 mtime、顯示 note_date 才會跳來跳去。 */
+const whenOf = n => n.pub_date || n.note_date || '';
+
+/* duration 存的可能是 "3002.0" 這種原始秒數，也可能已經是人看得懂的字串。直接印會是 "3002.0"。 */
+function fmtDur(v){
+  const t = String(v ?? '').trim();
+  if(!t) return '';
+  if(!/^\d+(\.\d+)?$/.test(t)) return t;
+  const m = Math.round(Number(t) / 60);
+  return m < 60 ? `${Math.max(1, m)} 分` : `${Math.floor(m / 60)} 小時 ${m % 60} 分`;
 }
+
+/* summary 是結構化的「核心主張：… 關鍵機制 / 問題：… 重要結論：…」。
+   硬截 160 字會切在半句話上，抓核心主張那一段才是真正的論點。 */
+const SUM_HEAD = /(?:核心主張|關鍵機制|重要結論|重要數字|適用條件|限制|風險)[^：:]{0,14}[：:]/;
+/* 摘要與搜尋摘錄都是從原始 markdown 切出來的，會夾帶標記。
+   大多數筆記的 summary 是「核心主張：…」純文字，但有極少數（3 篇，而且因為日期新正好排在首屏）
+   是 Obsidian callout：`> [!abstract] TL;DR > 正文 ![[截圖.jpg]] …`。 */
+const dropMd = t => String(t)
+  .replace(/!\[\[[^\]]*\]\]/g, ' ')          // Obsidian 內嵌圖片
+  .replace(/>\s*\[![a-z]+\][^>\n]*/gi, ' ')   // callout 標頭（> [!abstract] TL;DR）
+  .replace(/[*_`~]{1,3}/g, '')
+  .replace(/^[\s>\-*+#]+/, '')
+  .replace(/\s{2,}/g, ' ')
+  .trim();
+
+function thesisOf(n){
+  if(n.snippets && n.snippets.length) return dropMd(n.snippets[0]);
+  const raw = dropMd(n.summary || '');
+  if(!raw) return '';
+  const m = SUM_HEAD.exec(raw);
+  if(!m || m.index > 4) return raw;
+  const rest = raw.slice(m.index + m[0].length);
+  const nxt = SUM_HEAD.exec(rest);
+  return (nxt ? rest.slice(0, nxt.index) : rest).trim();
+}
+
+/* 「影片筆記 / YouTube / 逐字稿筆記」每篇都有，「頻道/xxx」和頻道 facet 重複 —— 都不必印在卡片上 */
+const NOISE_TAG = /^(?:影片筆記|YouTube|逐字稿筆記|Podcast|podcast)$|^頻道\//;
+const cardTags = n => [...(n.tags||[]), ...(n.user_tags||[])]
+  .map(t => String(t).trim()).filter(t => t && !NOISE_TAG.test(t))
+  .filter((t,i,a) => a.indexOf(t) === i).slice(0, 2);
+
+const SRC_ICON = {
+  yt:  '<svg class="src" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="2.5" y="5" width="19" height="14" rx="3"/><path d="m10 9.5 5 2.5-5 2.5z"/></svg>',
+  pod: '<svg class="src" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="2.5" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3.5"/></svg>',
+  file:'<svg class="src" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2.5H7A2 2 0 0 0 5 4.5v15a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8.5z"/><path d="M13 2.5v6h6"/></svg>',
+};
+const NARROW = matchMedia('(max-width:767px)');
+/* 69/468 篇沒有縮圖。占位圖用該來源自己的圖示，一律畫音符會讓 YouTube 和文件筆記看起來像 podcast。 */
+const phIcon = src => (SRC_ICON[src] || SRC_ICON.file).replace('class="src" ', '');
+
+function noteCard(n){
+  const key = esc(n.key), read = n.status === 'read';
+  const dom = String(n.topic || '').split(/\s*[\/／×｜|]\s*/)[0].trim();
+  const thesis = thesisOf(n);
+  // 領域標籤和第一個主題常常是同一個詞，同一張卡上印兩次只是噪音
+  const tags = cardTags(n).filter(t => t !== dom).slice(0, NARROW.matches ? 1 : 2);
+  // 每一項都要是獨立元素：窄螢幕會把中點 display:none，純文字節點之間不會有 flex gap，
+  // 「2026-06-07」和「讀 11 分」就會黏成一團。
+  const meta = [
+    n.channel ? `<span>${SRC_ICON[n.source_type] || ''}${esc(n.channel)}</span>` : '',
+    `<span>${esc(ago(whenOf(n)))}</span>`,
+    readMin(n.word_count) ? `<span>${esc(readMin(n.word_count))}</span>` : '',
+    n.status === 'later' ? '<span class="badge info">稍後</span>' : '',
+    read ? `<span class="done">${ICON.check}已讀</span>` : '',
+  ].filter(Boolean).join('<span class="dot">·</span>');
+
+  return `<article class="note${read ? ' is-read' : ''}" data-key="${key}">
+    <button class="open" data-act="open" aria-label="開啟筆記：${esc(n.title)}"></button>
+    <div class="shot">
+      <div class="thumb-ph">${phIcon(n.source_type)}</div>
+      ${n.thumbnail ? `<img class="thumb" src="${esc(n.thumbnail)}" alt="" loading="lazy" decoding="async" onerror="this.remove()">` : ''}
+    </div>
+    <div class="body">
+      <h3>${esc(n.title)}</h3>
+      <div class="meta">${meta}</div>
+      ${thesis ? `<p class="thesis">${esc(thesis)}</p>` : ''}
+      ${(dom || tags.length) ? `<div class="labels">
+        ${dom ? `<span class="dom">${esc(dom)}</span>` : ''}
+        ${tags.map(t => `<button class="tag" data-act="tag" data-tag="${esc(t)}">${esc(t)}</button>`).join('')}
+      </div>` : ''}
+    </div>
+    <button class="star${n.starred ? ' on' : ''}" data-act="star" aria-pressed="${!!n.starred}"
+      aria-label="收藏這篇筆記">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="m12 3.6 2.6 5.3 5.9.9-4.3 4.1 1 5.9-5.2-2.8-5.2 2.8 1-5.9L3.5 9.8l5.9-.9z"/></svg>
+    </button>
+  </article>`;
+}
+
+/* 卡片一律走事件委派，不用 inline onclick：esc() 會把 ' 轉成 &#39;，
+   而 HTML 屬性裡的 &#39; 在 JS 解析前就被解回 ' ——「Lenny's Podcast」這種名字會直接炸掉。
+   data 屬性走 dataset 讀取，沒有這個問題。 */
+document.addEventListener('click', ev => {
+  const hit = ev.target.closest('.note [data-act]');
+  if(!hit) return;
+  const card = hit.closest('.note'), key = card?.dataset.key;
+  if(hit.dataset.act === 'open')  return openReader(key);
+  if(hit.dataset.act === 'tag')   return browseTag(hit.dataset.tag);
+  if(hit.dataset.act === 'star')  return toggleStar(hit, key);
+});
+
+/* 收藏可以直接在清單上按，不必先開閱讀器。樂觀更新，失敗轉回來並說原因。 */
+async function toggleStar(b, key){
+  const next = !b.classList.contains('on');
+  const paint = v => { b.classList.toggle('on', v); b.setAttribute('aria-pressed', v); };
+  paint(next);
+  try{
+    await post(`/api/library/notes/${encodeURIComponent(key)}/state`, {starred: next});
+    if(CURRENT && CURRENT.key === key) CURRENT.starred = next;
+    // 同一篇可能同時在「今天」和「書庫」出現，兩張卡都要跟著變
+    document.querySelectorAll(`.note[data-key="${CSS.escape(key)}"] .star`)
+      .forEach(o => { o.classList.toggle('on', next); o.setAttribute('aria-pressed', next); });
+    if(LIB_FILTER === 'starred' && !next) loadLibrary();   // 在收藏清單裡取消收藏，該篇就該消失
+  }catch(e){ paint(!next); toast('收藏沒存起來：' + e.message); }
+}
+
+const noteSkeleton = (n = 6) => `<div class="notes">${`
+  <div class="note-skel">
+    <div class="skel a"></div>
+    <div><div class="skel b"></div><div class="skel c"></div>
+      <div class="skel d"></div><div class="skel e"></div></div>
+  </div>`.repeat(n)}</div>`;
 
 /* ── 貼連結 ── */
 $('paste-go').onclick = startPaste;
@@ -1196,35 +1437,165 @@ function notifyDone(j){
     n.onclick=()=>{ window.focus(); openReader(j.note_key); }; }catch{}
 }
 
-/* ══ 書庫 ══════════════════════════════════════════════ */
-const FILTERS=[{id:'all',l:'全部'},{id:'inbox',l:'未讀'},{id:'later',l:'稍後閱讀'},{id:'starred',l:'收藏'},{id:'read',l:'已讀'}];
-async function loadLibrary(){
-  $('lib-filters').innerHTML = FILTERS.map(f=>
-    `<button class="chip ${LIB_FILTER===f.id?'on':''}" data-f="${f.id}">${f.l}<span class="n" id="n-${f.id}"></span></button>`).join('');
-  $('lib-filters').querySelectorAll('[data-f]').forEach(c=> c.onclick=()=>{ LIB_FILTER=c.dataset.f; loadLibrary(); });
-  $('lib-list').innerHTML = `<div style="text-align:center;padding:var(--sp-7)"><span class="spinner"></span></div>`;
-  try{
-    const [r,t,ch] = await Promise.all([
-      api(`/api/library/notes?view=${LIB_FILTER}&tag=${encodeURIComponent(LIB_TAG)}&channel=${encodeURIComponent(LIB_CHANNEL)}&limit=100`),
-      api('/api/library/tags'),
-      api('/api/library/channels')
-    ]);
-    const c=r.counts, m={all:c.total,inbox:c.inbox,later:c.later,starred:c.starred,read:c.read};
-    FILTERS.forEach(f=>{ const el=$('n-'+f.id); if(el) el.textContent = m[f.id]||''; });
-    $('lib-sub').textContent = `${c.total} 篇筆記．未讀 ${c.inbox}．收藏 ${c.starred}`;
-    $('c-library').textContent = c.total||'';
-    $('lib-channels').innerHTML = `<button class="chip ${LIB_CHANNEL?'':'on'}" data-ch="">所有頻道</button>` +
-      ch.channels.slice(0,40).map(x=>`<button class="chip ${LIB_CHANNEL===x.channel?'on':''}" data-ch="${esc(x.channel)}">${esc(x.channel)}<span class="n">${x.count}</span></button>`).join('');
-    $('lib-channels').querySelectorAll('[data-ch]').forEach(c3=> c3.onclick=()=>{ LIB_CHANNEL=c3.dataset.ch; loadLibrary(); });
-    $('lib-tags').innerHTML = `<button class="chip ${LIB_TAG?'':'on'}" data-t="">所有主題</button>` +
-      t.tags.slice(0,26).map(x=>`<button class="chip ${LIB_TAG===x.tag?'on':''}" data-t="${esc(x.tag)}">${esc(x.tag)}<span class="n">${x.count}</span></button>`).join('');
-    $('lib-tags').querySelectorAll('[data-t]').forEach(c2=> c2.onclick=()=>{ LIB_TAG=c2.dataset.t; loadLibrary(); });
-    $('lib-list').innerHTML = r.items.length
-      ? `<div class="notes">${r.items.map(noteCard).join('')}</div>`
-      : `<div class="empty">這個條件下還沒有筆記。</div>`;
-  }catch(e){ $('lib-list').innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
+/* ══ 書庫 ══════════════════════════════════════════════
+   面向分兩層：閱讀狀態是互斥的（seg），頻道與主題是可搜尋的選擇器。
+   舊版把三者都做成一模一樣的 chip 橫排 —— 40 顆頻道 + 26 顆主題疊在狀態下面，
+   看起來同一階，而且真正的主題有 2600 多個，26 顆只是長尾的頭。 */
+const FILTERS = [
+  {id:'all',     l:'全部'},
+  {id:'inbox',   l:'未讀'},
+  {id:'later',   l:'稍後'},
+  {id:'starred', l:'收藏'},
+  {id:'read',    l:'已讀'},
+];
+const LIB_PAGE = 24;
+let LIB_OFF = 0, LIB_TAGS = [], LIB_CHS = [];
+
+const CARET = '<svg class="caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>';
+const XMARK = '<svg class="x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>';
+
+function setLibFilter(patch, {reset = true} = {}){
+  if('filter'  in patch) LIB_FILTER  = patch.filter;
+  if('tag'     in patch) LIB_TAG     = patch.tag;
+  if('channel' in patch) LIB_CHANNEL = patch.channel;
+  if(reset) LIB_OFF = 0;
+  loadLibrary();
 }
-function browseTag(tag){ LIB_TAG=tag; LIB_CHANNEL=''; LIB_FILTER='all'; go('library'); }
+
+function renderLibChrome(counts){
+  const c = counts || {};
+  const n = {all:c.total, inbox:c.inbox, later:c.later, starred:c.starred, read:c.read};
+  $('lib-status').innerHTML = FILTERS.map(f => {
+    const v = n[f.id];
+    return `<button class="${LIB_FILTER === f.id ? 'on' : ''}" data-f="${f.id}"
+      aria-pressed="${LIB_FILTER === f.id}">${f.l}${v ? ` <span style="opacity:.65;font-variant-numeric:tabular-nums">${v}</span>` : ''}</button>`;
+  }).join('');
+  $('lib-status').querySelectorAll('[data-f]').forEach(b =>
+    b.onclick = () => setLibFilter({filter: b.dataset.f}));
+
+  // 選中時是「開選擇器」和「清除」兩顆並排的按鈕 —— 不把按鈕塞進按鈕裡，
+  // 才能既換選擇又能一鍵清掉，鍵盤也能各自 tab 到。
+  const facet = (val, empty, kind) => val
+    ? `<span class="facet-pair">
+         <button class="facet on" data-pick="${kind}" aria-label="換一個${esc(empty.slice(2))}：目前是 ${esc(val)}"><span class="lbl">${esc(val)}</span></button>
+         <button class="facet on" data-drop="${kind}" aria-label="清除 ${esc(val)}">${XMARK}</button>
+       </span>`
+    : `<button class="facet" data-pick="${kind}"><span class="lbl">${esc(empty)}</span>${CARET}</button>`;
+
+  const any = LIB_CHANNEL || LIB_TAG || LIB_FILTER !== 'all';
+  $('lib-facets').innerHTML =
+    facet(LIB_CHANNEL, '所有頻道', 'channel') +
+    facet(LIB_TAG,     '所有主題', 'tag') +
+    (any ? `<button class="facet-clear" data-reset="1">清除篩選</button>` : '');
+  $('lib-facets').querySelectorAll('[data-pick]').forEach(b =>
+    b.onclick = () => (b.dataset.pick === 'tag' ? pickTag() : pickChannel()));
+  $('lib-facets').querySelectorAll('[data-drop]').forEach(b =>
+    b.onclick = () => setLibFilter(b.dataset.drop === 'tag' ? {tag:''} : {channel:''}));
+  const reset = $('lib-facets').querySelector('[data-reset]');
+  if(reset) reset.onclick = () => setLibFilter({filter:'all', tag:'', channel:''});
+
+  // seg 已經在講未讀/收藏了，這行不要重複同一組數字，改講 seg 沒有的維度
+  $('lib-sub').textContent = LIB_CHS.length
+    ? `${c.total || 0} 篇筆記，來自 ${LIB_CHS.length} 個來源`
+    : `${c.total || 0} 篇筆記`;
+  $('c-library').textContent = c.total || '';
+}
+
+async function loadLibrary(){
+  const fresh = LIB_OFF === 0;
+  if(fresh){ $('lib-list').innerHTML = noteSkeleton(); $('lib-count').textContent = ''; $('lib-more').innerHTML = ''; }
+  try{
+    const jobs = [api(`/api/library/notes?view=${LIB_FILTER}&tag=${encodeURIComponent(LIB_TAG)}`
+      + `&channel=${encodeURIComponent(LIB_CHANNEL)}&limit=${LIB_PAGE}&offset=${LIB_OFF}`)];
+    if(!LIB_TAGS.length) jobs.push(api('/api/library/tags'), api('/api/library/channels'));
+    const [r, t, ch] = await Promise.all(jobs);
+    if(t)  LIB_TAGS = t.tags || [];
+    if(ch) LIB_CHS  = ch.channels || [];
+    renderLibChrome(r.counts);
+
+    const cards = r.items.map(noteCard).join('');
+    if(fresh){
+      $('lib-list').innerHTML = r.items.length ? `<div class="notes">${cards}</div>` : libEmpty();
+    }else{
+      $('lib-list').querySelector('.notes').insertAdjacentHTML('beforeend', cards);
+    }
+
+    const shown = LIB_OFF + r.items.length;
+    // counts 是全庫的，篩選後的總數後端沒給 —— 只講「已顯示幾篇」，不編一個分母出來
+    $('lib-count').innerHTML = shown ? `已顯示 <b>${shown}</b> 篇${libScope()}` : '';
+    $('lib-more').innerHTML = r.items.length === LIB_PAGE
+      ? `<div style="text-align:center;margin-top:var(--sp-4)">
+           <button class="btn ghost sm" id="lib-more-btn">載入更多</button></div>`
+      : '';
+    const more = $('lib-more-btn');
+    if(more) more.onclick = () => {
+      more.disabled = true; more.textContent = '載入中…';
+      LIB_OFF = shown; loadLibrary();
+    };
+  }catch(e){
+    $(fresh ? 'lib-list' : 'lib-more').innerHTML = `<div class="empty">讀不到書庫：${esc(e.message)}</div>`;
+  }
+}
+
+function libScope(){
+  const p = [];
+  if(LIB_FILTER !== 'all') p.push(FILTERS.find(f => f.id === LIB_FILTER)?.l);
+  if(LIB_CHANNEL) p.push(LIB_CHANNEL);
+  if(LIB_TAG) p.push(LIB_TAG);
+  return p.length ? `．${p.map(esc).join(' · ')}` : '';
+}
+
+/* 空狀態要分得出原因：整個書庫是空的、篩選太窄、還是這個狀態本來就沒東西 */
+function libEmpty(){
+  if(LIB_CHANNEL || LIB_TAG) return `<div class="empty">
+    ${esc([LIB_CHANNEL, LIB_TAG].filter(Boolean).join(' + '))} 底下沒有符合的筆記。<br>
+    <button class="link" style="color:var(--accent);font-weight:600" onclick="setLibFilter({tag:'',channel:''})">清除篩選看全部</button></div>`;
+  if(LIB_FILTER === 'starred') return `<div class="empty">還沒有收藏。<br>在卡片右上角或閱讀器裡按星星，之後就從這裡找回來。</div>`;
+  if(LIB_FILTER === 'later')   return `<div class="empty">稍後閱讀是空的。<br>在閱讀器裡標記「稍後」，這裡就會排隊。</div>`;
+  if(LIB_FILTER === 'read')    return `<div class="empty">還沒有讀完的筆記。<br>開一篇讀到底就會標成已讀。</div>`;
+  return `<div class="empty">書庫還是空的。<br>
+    <button class="link" style="color:var(--accent);font-weight:600" onclick="go('today')">去「今天」貼一個連結</button></div>`;
+}
+
+/* ── 頻道 / 主題選擇器 ──
+   28 個頻道還能一次列完，主題有 2600 多個，一定要能搜。兩個共用同一個 sheet。 */
+function openPicker({title, sub, items, current, apply}){
+  SHEET_KIND = 'picker';
+  openSheet(`<h3>${esc(title)}</h3><p class="sub">${esc(sub)}</p>
+    <input class="field" id="pick-q" autocomplete="off" placeholder="輸入關鍵字過濾…" aria-label="${esc(title)}">
+    <div class="pick" id="pick-list"></div>`);
+  const draw = (q = '') => {
+    const kw = q.trim().toLowerCase();
+    const hit = kw ? items.filter(x => x.label.toLowerCase().includes(kw)) : items;
+    $('pick-list').innerHTML = hit.length
+      ? `<button class="${current ? '' : 'on'}" data-v="">全部<span class="n"></span></button>` +
+        hit.slice(0, 200).map(x => `<button class="${current === x.value ? 'on' : ''}" data-v="${esc(x.value)}">
+          <span>${esc(x.label)}</span><span class="n">${x.count}</span></button>`).join('')
+      : `<div class="none">沒有符合「${esc(q)}」的項目</div>`;
+    $('pick-list').querySelectorAll('[data-v]').forEach(b =>
+      b.onclick = () => { closeSheet(); apply(b.dataset.v); });
+  };
+  draw();
+  const q = $('pick-q');
+  q.oninput = () => draw(q.value);
+  if(!matchMedia('(pointer:coarse)').matches) setTimeout(() => q.focus(), 60);
+}
+
+const pickChannel = () => openPicker({
+  title:'選擇頻道', sub:`${LIB_CHS.length} 個來源`, current: LIB_CHANNEL,
+  items: LIB_CHS.map(x => ({value:x.channel, label:x.channel, count:x.count})),
+  apply: v => setLibFilter({channel: v}),
+});
+const pickTag = () => openPicker({
+  title:'選擇主題', sub:`${LIB_TAGS.length} 個主題，打字可以過濾`, current: LIB_TAG,
+  items: LIB_TAGS.map(x => ({value:x.tag, label:x.tag, count:x.count})),
+  apply: v => setLibFilter({tag: v}),
+});
+
+function browseTag(tag){
+  LIB_TAG = tag; LIB_CHANNEL = ''; LIB_FILTER = 'all'; LIB_OFF = 0;
+  go('library');
+}
 
 /* ══ 搜尋 ══════════════════════════════════════════════ */
 $('search-seg').querySelectorAll('button').forEach(b=> b.onclick=()=>{
@@ -1804,8 +2175,9 @@ function renderReader(n){
     <h1>${esc(n.title)}</h1>
     <div class="rmeta">
       ${n.channel?`<span>${esc(n.channel)}</span><span class="dot">·</span>`:''}
-      <span>${esc(n.note_date||'')}</span>
-      ${n.duration?`<span class="dot">·</span><span>${esc(n.duration)}</span>`:''}
+      <span>${esc(whenOf(n))}</span>
+      ${fmtDur(n.duration)?`<span class="dot">·</span><span>片長 ${esc(fmtDur(n.duration))}</span>`:''}
+      ${readMin(n.word_count)?`<span class="dot">·</span><span>${esc(readMin(n.word_count))}</span>`:''}
       ${n.url?`<span class="dot">·</span><a href="${esc(n.url)}" target="_blank" rel="noopener">看原始來源 ↗</a>`:''}
     </div>
     <div class="ai-note">${ICON.spark}<div><b>AI 依逐字稿整理</b>（引擎：${esc(p.engine||'—')}）。
@@ -2178,33 +2550,50 @@ async function enterEdit(){
   if(!CURRENT) return;
   if(R_VIEW === 'transcript') setReaderView('split');   // 編輯時仍可對照逐字稿
   $('r-edit').style.color = 'var(--accent)';
-  $('r-edit-ta').value = '載入中…';
+  $('r-edit-loading').style.display = '';
+  $('r-fm').open = false;
   $('r-editor').classList.add('on');
   $('r-view').style.display = 'none';
   R_EDIT = true;
   renderDock();
   try{
-    const d = await api(`/api/library/notes/${encodeURIComponent(CURRENT.key)}/raw`);
-    $('r-edit-ta').value = d.markdown;
-    $('r-edit-ta').focus();
-  }catch(e){ toast('載入原文失敗：' + e.message, 4200); exitEdit(); }
+    const [d] = await Promise.all([
+      api(`/api/library/notes/${encodeURIComponent(CURRENT.key)}/raw`),
+      NoteEditor.load(),
+    ]);
+    if(!R_EDIT) return;                                  // 載入中就按了取消
+    await NoteEditor.open($('r-wysiwyg'), d.markdown, {
+      onSave: () => { const b = document.querySelector('#rdock .btn:not(.ghost)'); if(b) saveEdit(b); },
+      onImage: () => toast('圖片請在 Obsidian 貼上；這裡貼的圖會變成超大的 base64 塞進筆記', 4200),
+    });
+    $('r-fm-ta').value = NoteEditor.frontmatter();
+    $('r-edit-loading').style.display = 'none';
+  }catch(e){ toast('載入編輯器失敗：' + e.message, 4200); exitEdit(true); }
 }
-function exitEdit(){
+function exitEdit(force){
   if(!R_EDIT) return;
+  if(!force){
+    const r = NoteEditor.result && NoteEditor.result($('r-fm-ta').value);
+    if(r && r.dirty && !confirm('有修改還沒儲存，確定要放棄嗎？')) return;
+  }
   R_EDIT = false;
+  if(window.NoteEditor) NoteEditor.close();
   $('r-edit').style.color = '';
   $('r-editor').classList.remove('on');
   $('r-view').style.display = '';
   renderDock();
 }
 async function saveEdit(btn){
+  const r = NoteEditor.result($('r-fm-ta').value);
+  if(!r) return;
+  if(!r.dirty){ exitEdit(true); toast('沒有修改'); return; }
   btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> 儲存中';
   try{
     await api(`/api/library/notes/${encodeURIComponent(CURRENT.key)}`, {
       method:'PATCH', headers:{'Content-Type':'application/json'},
-      body: JSON.stringify({ markdown: $('r-edit-ta').value })
+      body: JSON.stringify({ markdown: r.markdown })
     });
-    exitEdit();
+    exitEdit(true);
     toast('已存回 .md');
     openReader(CURRENT.key);
   }catch(e){ toast('儲存失敗：' + e.message, 4600); btn.disabled = false; btn.textContent = '儲存'; }
@@ -2373,6 +2762,9 @@ async function boot(){
   if(!LS.get('onboarded',false)) setTimeout(openOnboarding, 500);
 
   const qs = new URLSearchParams(location.search);
+  // 深連結 ?note=<key>：portal AI 新聞的影片筆記直接開到這篇
+  const noteKey = qs.get('note');
+  if(noteKey){ history.replaceState({},'',location.pathname); openReader(noteKey); }
   const u = qs.get('url') || qs.get('text');
   if(u){
     const m = u.match(/https?:\/\/\S+/);

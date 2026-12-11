@@ -23,8 +23,24 @@ def _trunc(text: str, n: int) -> str:
     return text if len(text) <= n else text[: n - 1] + "…"
 
 
+def _quiet_defer(url, **kw):
+    """靜音時段（預設 23:00–07:00）把推播排進佇列，07:00 再送；見 Arthur_App/scripts/lib/quiet_hours.py。"""
+    try:
+        import sys as _sys
+        from pathlib import Path as _P
+        _lib = str(_P.home() / "Projects" / "Arthur_App" / "scripts" / "lib")
+        if _lib not in _sys.path:
+            _sys.path.append(_lib)
+        from quiet_hours import maybe_defer
+        return maybe_defer(url, **kw)
+    except Exception:
+        return False
+
+
 def _tg_post(token: str, method: str, payload: dict) -> bool:
     url = f"https://api.telegram.org/bot{token}/{method}"
+    if _quiet_defer(url, json=payload, label=f"alpha_note:{method}"):
+        return True
     data = json.dumps(payload).encode()
     req = urllib.request.Request(url, data=data, headers={"Content-Type": "application/json"})
     try:

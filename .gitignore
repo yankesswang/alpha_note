@@ -8,6 +8,9 @@ data/episodes/*/transcript.json
 
 # Settings with secrets
 data/transcription_settings.json
+.env
+.env.*
+!.env.example
 
 # SQLite cache
 data/server_cache.sqlite3

@@ -529,8 +529,9 @@ def library_notes(
 
 
 @router.get("/api/library/tags")
-def library_tags():
-    return {"tags": store.all_tags()}
+def library_tags(limit: int = 400):
+    # 前端的主題選擇器是可搜尋的清單，不是幾顆 chip —— 給得夠多才搜得到
+    return {"tags": store.all_tags(limit=limit)}
 
 
 @router.get("/api/library/channels")

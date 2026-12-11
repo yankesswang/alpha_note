@@ -395,6 +395,17 @@ trigram 需要查詢 ≥ 3 字元，2 字以下自動退回 `LIKE`（`library_st
 `library_notes` 有兩個內容欄：`body`（去掉 frontmatter，給閱讀與 FTS）
 與 `raw`（完整原文，給編輯）。
 
+**編輯器是所見即所得（2026-10-06）**：`static/note-editor.js` 包 Toast UI Editor 3.2.2
+（檔案 vendor 在 `static/vendor/toastui/`，第一次按編輯才載入，連同 `marked.min.js`）。
+- frontmatter 不進編輯器，放在「屬性」欄原樣保留；沒改就逐位元組沿用。
+- **編輯器輸出會整份重新排版**（`-` 變 `*`、表格補空白），所以存檔走 `mergeMarkdown()`：
+  用 marked lexer 切區塊、比對渲染後 HTML，沒變的區塊（含區塊間空行）沿用原文，
+  只有改過的區塊換成編輯器輸出並 `tidy`（`*`→`-`、拿掉 `\[` 跳脫）。
+  沒動的筆記存出來跟原檔**位元組完全相同**，wikilink / `![[內嵌]]` / callout 不會被改寫。
+  改這段邏輯後要重跑「開編輯器 → 不改 → `NoteEditor.result()` 應等於 `/raw`」的往返測試。
+- 貼圖被擋（`addImageBlobHook` 回 false 並提示）：預設會變 base64 塞進 .md。
+- ⌘S 儲存；有未存修改時 Esc／取消會先 confirm。
+
 ### 對照模式（筆記 ↔ 逐字稿）
 
 `#reader` 身上掛 `mode-note` / `mode-split` / `mode-tx` 三選一，三種版面**共用同一個

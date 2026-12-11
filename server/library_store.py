@@ -64,6 +64,10 @@ def init_library_db() -> None:
             CREATE INDEX IF NOT EXISTS idx_library_notes_mtime
                 ON library_notes(mtime DESC);
 
+            -- 清單一律按「影片發布日」排（見 _ORDER_KEY），索引要跟排序式一模一樣才吃得到
+            CREATE INDEX IF NOT EXISTS idx_library_notes_pub
+                ON library_notes(COALESCE(NULLIF(pub_date,''), note_date) DESC, mtime DESC);
+
             CREATE VIRTUAL TABLE IF NOT EXISTS library_fts USING fts5(
                 key UNINDEXED,
                 chunk_idx UNINDEXED,
@@ -208,6 +212,11 @@ _LIST_COLS = (
     "n.topic, n.tags, n.pub_date, n.note_date, n.duration, n.summary, n.word_count, n.mtime"
 )
 
+# 排序用「影片發布日」而不是 mtime：mtime 是 .md 的檔案異動時間，跟內容的時間幾乎無關
+# （實測前 60 筆有 23 次逆序），清單看起來就像沒排過。note_date 是「我做筆記的日期」，
+# 59% 擠在兩個回填批次日，同樣分不出先後。pub_date 覆蓋 462/468，缺的退回 note_date。
+_ORDER_KEY = "COALESCE(NULLIF(n.pub_date,''), n.note_date)"
+
 _LIST_SQL = f"""
     SELECT {_LIST_COLS}, COALESCE(s.status,'inbox') status, COALESCE(s.starred,0) starred,
            COALESCE(s.user_tags,'[]') user_tags, COALESCE(s.opened_at,0) opened_at,
@@ -247,7 +256,7 @@ def list_notes(
         where.append("(n.tags LIKE ? OR COALESCE(s.user_tags,'[]') LIKE ?)")
         args += ['%"' + tag + '"%', '%"' + tag + '"%']
     sql = _LIST_SQL + (" WHERE " + " AND ".join(where) if where else "")
-    sql += " ORDER BY n.mtime DESC LIMIT ? OFFSET ?"
+    sql += f" ORDER BY {_ORDER_KEY} DESC, n.mtime DESC LIMIT ? OFFSET ?"
     args += [limit, offset]
     with _connect() as conn:
         return [_row_to_note(r) for r in conn.execute(sql, args)]
@@ -324,7 +333,8 @@ def all_tags(limit: int = 60) -> list[dict]:
             try:
                 for t in json.loads(r["tags"] or "[]"):
                     t = str(t).strip()
-                    if t and t not in _GENERIC_TAGS:
+                    # 「頻道/xxx」和頻道 facet 是同一件事，留在主題清單只會洗掉真正的主題
+                    if t and t not in _GENERIC_TAGS and not t.startswith("頻道/"):
                         counter[t] = counter.get(t, 0) + 1
             except Exception:
                 continue

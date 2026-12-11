@@ -163,6 +163,23 @@ def _fmt_duration(seconds) -> str:
     return f"{h}:{m:02d}:{sec:02d}" if h else f"{m}:{sec:02d}"
 
 
+_YT_ID = re.compile(
+    r"(?:youtube\.com/(?:watch\?(?:.*&)?v=|embed/|shorts/|live/)|youtu\.be/)([A-Za-z0-9_-]{11})"
+)
+
+
+def _yt_thumb(url: str) -> str:
+    """從影片網址推縮圖。
+
+    vault 裡的筆記如果對應的 data/transcripts/<vid>/ 已經被清掉（或筆記是別台機器
+    產的），就只會被第三輪掃描撿成 file: 來源，那一輪沒有 info.json 可讀，
+    縮圖欄位是寫死的空字串。但筆記自己的 frontmatter 幾乎都留著 url，
+    YouTube 縮圖只需要 video id，直接推回來就好。
+    """
+    m = _YT_ID.search(url or "")
+    return "https://img.youtube.com/vi/" + m.group(1) + "/mqdefault.jpg" if m else ""
+
+
 def _collect_sources() -> dict[str, dict]:
     """key -> {source_type, source_id, note_path, channel, url, pub_date, thumbnail, duration}"""
     found: dict[str, dict] = {}
@@ -266,6 +283,7 @@ def reindex(force: bool = False) -> dict:
             tags = fm.get("tags") if isinstance(fm.get("tags"), list) else []
             if isinstance(fm.get("tags"), str):
                 tags = [t.strip() for t in re.split(r"[,\s]+", fm["tags"]) if t.strip()]
+            url = fm.get("url") or src.get("url", "")
             meta = {
                 "key": key,
                 "source_type": src["source_type"],
@@ -273,9 +291,11 @@ def reindex(force: bool = False) -> dict:
                 "title": fm.get("title") or md.stem,
                 # channel: 是頻道 label 的正規欄位；source: 在少數早期筆記裡是影片網址
                 "channel": fm.get("channel") or fm.get("source") or src.get("channel", ""),
-                "url": fm.get("url") or src.get("url", ""),
+                "url": url,
                 "note_path": str(md),
-                "thumbnail": src.get("thumbnail", ""),
+                # file: 來源沒有 info.json，縮圖只能從 url 推 —— 少了這層 fallback
+                # 有 68 篇 YouTube 筆記在書庫裡是空的灰底
+                "thumbnail": src.get("thumbnail") or _yt_thumb(url),
                 "topic": fm.get("topic", ""),
                 "tags": tags,
                 "pub_date": src.get("pub_date", "") or _norm_date(fm.get("date", "")),

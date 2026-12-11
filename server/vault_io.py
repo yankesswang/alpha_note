@@ -4,6 +4,11 @@
 本機）。互動式 shell 讀它會觸發 materialize，但 launchd 起的背景行程沒辦法，
 open() 直接回 OSError(errno.EDEADLK, 'Resource deadlock avoided')。
 
+真因（2026-09-21 量到）：macOS 給 launchd job 的 VFS materialize 政策預設是
+IOPOL_MATERIALIZE_DATALESS_FILES_OFF，互動式 shell 則是 ON——所以同一支腳本
+手跑正常、排程跑必掛。跟 TCC / 完全取用磁碟無關，授權限沒用。
+_enable_materialization() 在 import 時把本行程切回 ON 就解決了。
+
 這害過一次夜間排程：筆記寫得出來（新檔不需要 materialize），待看清單卻讀不到，
 finalize.sh 的 set -e 讓整支後處理從 Step 6 起全部中止，job 卻還是標「完成」。
 這個模組把「讀不到」變成可以優雅降級的 VaultUnavailable，讓呼叫端改把條目排進
@@ -12,9 +17,12 @@ finalize.sh 的 set -e 讓整支後處理從 Step 6 起全部中止，job 卻還
 
 from __future__ import annotations
 
+import ctypes
+import ctypes.util
 import errno
 import json
 import os
+import sys
 import time
 from pathlib import Path
 
@@ -23,6 +31,34 @@ STATE_DIR = Path(os.environ.get("ALPHA_NOTE_STATE_DIR", str(Path.home() / ".alph
 
 # materialize 失敗時會回這些 errno
 _TRANSIENT = (errno.EDEADLK, errno.EAGAIN)
+
+
+# sys/resource.h：setiopolicy_np(IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES, …)
+_IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES = 3
+_IOPOL_SCOPE_PROCESS = 0
+_IOPOL_MATERIALIZE_DATALESS_FILES_ON = 2
+
+
+def _enable_materialization() -> bool:
+    """讓這個行程可以具現化 dataless 佔位檔。launchd 起的行程預設是 OFF。
+
+    best-effort：非 macOS、或哪天 libc 換了介面，就安靜退回舊行為（retry +
+    pending queue 還在，最壞情況跟改以前一樣，不會更糟）。
+    """
+    if sys.platform != "darwin":
+        return False
+    try:
+        libc = ctypes.CDLL(ctypes.util.find_library("c"), use_errno=True)
+        return libc.setiopolicy_np(
+            _IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES,
+            _IOPOL_SCOPE_PROCESS,
+            _IOPOL_MATERIALIZE_DATALESS_FILES_ON,
+        ) == 0
+    except Exception:
+        return False
+
+
+MATERIALIZATION_ENABLED = _enable_materialization()
 
 
 class VaultUnavailable(OSError):

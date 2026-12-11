@@ -384,6 +384,8 @@ def main():
                     "--model", model,
                     "--dangerously-skip-permissions",
                     "--add-dir", str(PROJECT_ROOT),
+                    # 精簡旗標：不載 MCP／skills／CLAUDE.md、只留檔案工具（SOP 已由 --system-prompt 帶入）
+                    *(_guard.file_agent_args() if _guard else []),
                     "--output-format", "stream-json",
                     "--verbose",
                 ],
